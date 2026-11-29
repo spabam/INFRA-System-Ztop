@@ -1,3 +1,4 @@
+# Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
 """Exercise installer permission helpers against temporary build artifacts only.
 
 Run: python3 -m unittest discover -s tests/shell -p test_installer_permissions.py -v

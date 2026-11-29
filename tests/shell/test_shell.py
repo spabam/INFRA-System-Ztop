@@ -1,3 +1,4 @@
+# Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
 """Fixture-only checks. Kernel knobs, /proc, state, and swap commands are fake.
 
 Run: python3 -m unittest discover -s tests/shell -v

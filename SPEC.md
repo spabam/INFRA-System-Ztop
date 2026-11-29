@@ -608,3 +608,5 @@ mutating run (§13). See README §Install.
 ---
 
 © 2026 Andrea Bodei <info@andreabodei.com> — Dual-licensed MIT OR Apache-2.0.
+
+Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com

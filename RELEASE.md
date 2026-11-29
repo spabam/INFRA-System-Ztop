@@ -209,3 +209,5 @@ combined GPU memory capacity, with one decimal place. Formatting, Clippy, and
 all 62 Rust tests passed, including the updated table checks for single/multiple
 GPUs and unavailable capacity. The installed `/usr/bin/ztop` checksum matched
 the release build; the previous installed binary was backed up.
+
+Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com

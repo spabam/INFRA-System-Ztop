@@ -109,3 +109,5 @@ configuration starting point, not a prediction of compression or workload benefi
 The script does not schedule `drop_caches`, manage the OOM killer, or install
 zram. CPU count, workload, memory capacity, and kernel capabilities vary; tune
 thresholds deliberately instead of assuming the bundled values suit every host.
+
+Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com

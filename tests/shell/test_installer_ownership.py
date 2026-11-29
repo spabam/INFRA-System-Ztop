@@ -1,3 +1,4 @@
+# Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
 """Exercise the installer's checkout-ownership restore against a temporary checkout.
 
 Run: python3 -B -m unittest discover -s tests/shell -p test_installer_ownership.py -v

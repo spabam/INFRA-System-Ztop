@@ -847,3 +847,5 @@ test -x "$HOME/.venv/bin/python" || python3 -m venv "$HOME/.venv"
 
 Activation is unnecessary. Always invoke `$HOME/.venv/bin/python` directly and run pip only as `$HOME/.venv/bin/python -m pip`. Containers use the container account's `$HOME/.venv`; only explicitly documented OS-managed service runtimes are exceptions.
 <!-- VANTAGE-PYTHON-ENV-STANDARD:END -->
+
+Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com

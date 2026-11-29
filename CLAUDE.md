@@ -33,3 +33,5 @@
   sysinfo defaults cost ~26% of a core vs ~2% (see CHANGELOG 0.4.0).
 - Headless verification without a TTY:
   `$CARGO_TARGET_DIR/release/ztop --json --top 5`.
+
+Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com

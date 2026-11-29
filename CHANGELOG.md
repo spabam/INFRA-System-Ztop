@@ -951,3 +951,5 @@ The inaugural development cycle: project goes from a README-only concept to a wo
 ---
 
 © 2026 Andrea Bodei <info@andreabodei.com> — Dual-licensed MIT OR Apache-2.0.
+
+Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com

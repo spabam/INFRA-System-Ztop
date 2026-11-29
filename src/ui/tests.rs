@@ -1,3 +1,4 @@
+// Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
 use super::*;
 use crate::app::SortMode;
 use crate::metrics::{DiskSnapshot, ProcRow, SNAPSHOT_SCHEMA_VERSION};

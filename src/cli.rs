@@ -1,3 +1,4 @@
+// Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
 // Copyright (c) 2026 Andrea Bodei <info@andreabodei.com>
 // SPDX-License-Identifier: MIT OR Apache-2.0
 

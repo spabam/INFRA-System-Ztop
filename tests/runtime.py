@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
 """Exercise the built binary; no GPU workload or system configuration changes."""
 
 import fcntl

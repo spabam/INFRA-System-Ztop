@@ -1,3 +1,4 @@
+# Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
 # shellcheck shell=bash
 # Copyright (c) 2026 Andrea Bodei — www.andreabodei.com
 # VANTAGE installer progress: one helper for every product installer.

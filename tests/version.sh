@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
 set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fixture=$(mktemp -d)
