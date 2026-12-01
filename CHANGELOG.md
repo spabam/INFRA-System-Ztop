@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.9.18+20261201.1132] — 2026-12-01
+
+- Re-own only mismatched files; ignore secrets and databases
+
 ## [0.9.17+20261124.0633] — 2026-11-24
 
 ### Changed
