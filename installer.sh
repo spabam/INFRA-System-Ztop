@@ -157,7 +157,8 @@ restore_checkout_ownership() {
             return
         fi
     fi
-    $elevate chown -Rf "$owner" "$HERE" || true
+    # Only the mismatched entries: a recursive chown makes Dropbox re-index the whole tree.
+    $elevate find "$HERE" \( ! -user "${owner%%:*}" -o ! -group "${owner#*:}" \) -exec chown -h "$owner" {} + || true
     foreign="$(foreign_owned "$owner")"
     [ -n "$foreign" ] || return 0
     ownership_failure "$stage" "$owner" \
@@ -166,7 +167,7 @@ restore_checkout_ownership() {
 
 ownership_failure() {
     local stage="$1" owner="$2" reason="$3" fix
-    fix="sudo chown -Rf $owner \"$HERE\""
+    fix="sudo find \"$HERE\" \\( ! -user ${owner%%:*} -o ! -group ${owner#*:} \\) -exec chown -h $owner {} +"
     if [ "$stage" = start ]; then
         die "cannot restore ownership of $HERE to $owner ($reason); fix with: $fix"
     fi
@@ -373,7 +374,7 @@ ensure_writable_workspace() {
     [ -z "$bad" ] && return 0
     local owner
     owner="$(stat -c %U "$bad" 2>/dev/null || echo unknown)"
-    die "cannot write $bad (owned by $owner) — a previous build likely ran as a different user; fix with: sudo chown -R $(id -un):$(id -gn) \"$repair_path\" && bash installer.sh"
+    die "cannot write $bad (owned by $owner) — a previous build likely ran as a different user; fix with: sudo find \"$repair_path\" \\( ! -user $(id -un) -o ! -group $(id -gn) \\) -exec chown -h $(id -un):$(id -gn) {} + && bash installer.sh"
 }
 
 # Restored/copied caches can retain Cargo fingerprints but lose execute bits.

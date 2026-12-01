@@ -60,7 +60,8 @@ class CheckoutOwnership(unittest.TestCase):
         return self.commands.read_text().splitlines() if self.commands.exists() else []
 
     def chown_call(self):
-        return f"chown -Rf {FOREIGN} {self.checkout}"
+        user, group = FOREIGN.split(":")
+        return f"find {self.checkout} ( ! -user {user} -o ! -group {group} ) -exec chown -h {FOREIGN} {{}} +"
 
     def test_owner_is_override_then_invoking_user(self):
         result = self.run_shell("checkout_owner", ZTOP_OWNER="alice:staff")
@@ -87,7 +88,7 @@ class CheckoutOwnership(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("UNEXPECTED", result.stdout)
         self.assertIn("cannot restore ownership", result.stderr)
-        self.assertIn(f'sudo chown -Rf {FOREIGN} "{self.checkout}"', result.stderr)
+        self.assertIn(f'sudo find "{self.checkout}" \\( ! -user nobody -o ! -group nogroup \\) -exec chown -h {FOREIGN} {{}} +', result.stderr)
         self.assertEqual(self.recorded(), ["-n true", self.chown_call()])
 
     @as_login
@@ -123,6 +124,26 @@ class CheckoutOwnership(unittest.TestCase):
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assertIn("was not fully restored", result.stderr)
         self.assertEqual(self.recorded(), ["-n true", self.chown_call()])
+
+    @unittest.skipUnless(os.geteuid() == 0, "root runs find and chown itself")
+    def test_root_reowns_only_mismatched_entries_without_recursion(self):
+        # A chown stub records its arguments: never -R, only the entries find selected.
+        chown = self.base / "bin" / "chown"
+        chown.write_text('#!/bin/sh\nprintf \'chown %s\\n\' "$*" >> "$FIXTURE_COMMANDS"\n')
+        chown.chmod(0o755)
+        os.chown(self.checkout / ".git" / "index", 65534, 65534)
+        owner = current_owner()
+        try:
+            result = self.run_shell("restore_checkout_ownership end || true; printf DONE", ZTOP_OWNER=owner)
+        finally:
+            os.chown(self.checkout / ".git" / "index", 0, 0)
+        self.assertTrue(result.stdout.endswith("DONE"), result.stderr)
+        calls = self.recorded()
+        self.assertEqual(len(calls), 1, calls)
+        self.assertTrue(calls[0].startswith(f"chown -h {owner} "), calls)
+        self.assertNotIn("-R", calls[0])
+        self.assertIn(str(self.checkout / ".git" / "index"), calls[0])
+        self.assertNotIn(f"{self.checkout} ", calls[0] + " ")
 
 
 if __name__ == "__main__":
