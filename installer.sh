@@ -12,6 +12,9 @@
 #   PREFIX=/usr/local ./installer.sh # install /usr/local/bin/ztop instead
 #   ./installer.sh --uninstall       # remove the installed binary + ramcleaner
 #   ./installer.sh --check           # audit without changes (fails if GPU checks fail)
+#   ./installer.sh --build-only      # compile only; no installed binary is replaced
+#   ZTOP_BUILD_OUTPUT=/staging/ztop ./installer.sh --build-only
+#   Independent module builds run in parallel (mandatory platform policy).
 #   ./installer.sh --help            # show this help
 #   CARGO_TARGET_DIR=/dir ./installer.sh   # build there instead of ~/.cache/ztop-target
 #
@@ -865,14 +868,17 @@ do_check() {
 }
 
 install_ztop() {
+    local build_only="${1:-0}"
     refuse_root_build
     log "ZTOP installer — bootstrapping any missing dependencies"
     vantage_progress 0 10 'Rust toolchain and build tools'
-    sudo_preauth
+    if [[ "$build_only" != 1 ]]; then sudo_preauth; fi
     ensure_rust
     ensure_build_tools
     vantage_progress 10 12 'NVIDIA check'
-    check_nvidia || warn "NVIDIA preflight failed; the installed monitor will be checked directly after building"
+    if [[ "$build_only" != 1 ]]; then
+        check_nvidia || warn "NVIDIA preflight failed; the installed monitor will be checked directly after building"
+    fi
     CARGO_TARGET_DIR="$(cargo_target_dir)"
     export CARGO_TARGET_DIR
     log "build directory: $CARGO_TARGET_DIR"
@@ -894,6 +900,15 @@ install_ztop() {
     BIN="$CARGO_TARGET_DIR/release/$NAME"
     ensure_executable_artifact "$BIN"
     [ -x "$BIN" ] || die "build did not produce $BIN"
+
+    if [[ "$build_only" == 1 ]]; then
+        local output="${ZTOP_BUILD_OUTPUT:-$BIN}"
+        if [[ "$output" != "$BIN" ]]; then install -D -m 0755 "$BIN" "$output"; fi
+        monitor_version "$output" || die 'built Ztop does not report its version'
+        log "Build ready: $output; no installed binary changed"
+        vantage_progress_done 'Ztop build ready'
+        return 0
+    fi
 
     if monitor_install_needs_sudo; then
         need_sudo
@@ -930,7 +945,7 @@ main() {
     case "${1:-install}" in
         --check|check) do_check; return ;;
         -h|--help|help) usage; return ;;
-        install|--uninstall|uninstall|--install-ramcleaner|--uninstall-ramcleaner|--install-ramcleaner-tuning) ;;
+        install|--build-only|--uninstall|uninstall|--install-ramcleaner|--uninstall-ramcleaner|--install-ramcleaner-tuning) ;;
         *) die "unknown argument: $1 (try --help)" ;;
     esac
     case "${1:-install}" in
@@ -941,6 +956,7 @@ main() {
     trap finish_checkout_ownership EXIT
     case "${1:-install}" in
         install) install_ztop ;;
+        --build-only) install_ztop 1 ;;
         --uninstall|uninstall) uninstall ;;
         --install-ramcleaner) install_ramcleaner ;;
         --uninstall-ramcleaner) uninstall_ramcleaner ;;

@@ -2,7 +2,7 @@
 
 `ZTOP` is a tool to monitor CPU, RAM, GPU, VRAM and disks in the top/htop style and with modern compatibility to nvidia drivers (it works where btop fails). Written from scratch in Rust. `by Andrea Bodei info@andreabodei.com 2026`.
 
-**Status:** v0.9.18+20261201.1132 (unreleased development build). See [Versioning](#versioning), [`CHANGELOG.md`](./CHANGELOG.md), and [`SPEC.md`](./SPEC.md) for release history and the current engineering contract.
+**Status:** v0.9.19+20261202.1145 (unreleased development build). See [Versioning](#versioning), [`CHANGELOG.md`](./CHANGELOG.md), and [`SPEC.md`](./SPEC.md) for release history and the current engineering contract.
 
 A simple, clean, real-time Linux system monitor inspired by `btop`, focused on the essential metrics:
 
@@ -203,6 +203,16 @@ available locally or reachable during the build. From a shell on the receiving
 machine, `ztop --version` reports the build and `ztop --no-config --no-gpu
 --json --top 1` prints one CPU/RAM sample with config-file settings disabled.
 The optional ramcleaner companion has its own installation command below.
+
+Independent module builds must run in parallel; see the workspace
+[build policy](../../PARALLEL_BUILDS.md). The platform compiles Ztop alongside
+the other selected artifacts, then verifies its version and checksum before
+publishing it. Deployment never starts a replacement Cargo build.
+For a standalone artifact without installing it, run
+`ZTOP_BUILD_OUTPUT=/your/staging/ztop ./installer.sh --build-only` as your normal
+user. Without `ZTOP_BUILD_OUTPUT`, the executable remains in Cargo's release
+directory. Build-only mode does not replace the installed monitor or run GPU
+configuration checks; missing build dependencies still need to be available.
 
 The bundled installer bootstraps any missing dependencies, builds in release mode, and copies the binary into `/usr/bin/ztop`:
 

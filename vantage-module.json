@@ -9,6 +9,10 @@
       "phase": "host-after",
       "installer": "installer.sh",
       "privilege": "user",
+      "build": {
+        "installer": "installer.sh",
+        "arguments": "--build-only"
+      },
       "version": {
         "file": "Cargo.toml",
         "regex": "(?ms)^\\[package\\].*?^version\\s*=\\s*\"([^\"]+)\""
