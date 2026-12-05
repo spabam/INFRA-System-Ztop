@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.9.20+20261205.1200] — 2026-12-05
+
+- The shared installer helper (vantage-progress.sh) takes the platform installation lock, publishes run records and records installed versions for installers started on their own.
+
 ## [0.9.19+20261202.1145] — 2026-12-02
 
 - Separate parallel compilation from verified executable publication.
