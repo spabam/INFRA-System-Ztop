@@ -22,10 +22,14 @@
 #
 # One installation at a time, and what is running (see the end of this file):
 #
-#   vantage_install_begin [--wait] MODULE...   a product installer started on
-#                                    its own takes the platform's installation
-#                                    lock and publishes a run record; started by
-#                                    the platform installer it inherits both
+#   vantage_install_begin [--wait] [--record] MODULE...
+#                                    a product installer started on its own
+#                                    takes the platform's installation lock and
+#                                    publishes a run record (--record: and, when
+#                                    it exits with 0, records each MODULE's
+#                                    installed version from its manifest);
+#                                    started by the platform installer it
+#                                    inherits the lock and records nothing
 #   vantage_record_installed ID VERSION        records the installed version
 #                                    like the platform installer (on its own only)
 #   vantage_manifest_version MANIFEST ID       a module's source version, read
@@ -133,8 +137,23 @@ _vi_field() { # _vi_field JSON NAME: a number or a string field of a run record
 # platform installer (its progress file) or an installer that took the lock.
 vantage_install_inherited() {
   [[ -n "${VANTAGE_PROGRESS_FILE:-}" ]] && return 0
-  local held="${VANTAGE_INSTALL_LOCK_HELD:-}"
-  [[ -n "$held" && "${held%%:*}" != "$$" ]] && _vi_alive "${held%%:*}" "${held#*:}"
+  local held="${VANTAGE_INSTALL_LOCK_HELD:-}" holder="" line pid stat
+  if [[ -n "$held" && "${held%%:*}" != "$$" ]] && _vi_alive "${held%%:*}" "${held#*:}"; then return 0; fi
+  # sudo clears the environment: the holder named on the lock's first line is
+  # then recognised as an ancestor of this process.
+  line="$(head -n1 "$(_vi_lock)" 2>/dev/null)" || return 1
+  [[ "$line" =~ ^pid\ ([0-9]+) ]] && holder="${BASH_REMATCH[1]}" || return 1
+  (( holder > 1 )) || return 1   # every process descends from init
+  pid="${BASHPID:-$$}"
+  while [[ "$pid" =~ ^[0-9]+$ ]] && (( pid > 1 )); do
+    read -r stat < "/proc/$pid/stat" 2>/dev/null || return 1
+    stat="${stat##*) }"; pid="$(set -- $stat; printf '%s' "${2:-}")"
+    if [[ "$pid" == "$holder" ]]; then
+      command -v flock >/dev/null && ! flock -n "$(_vi_lock)" true 2>/dev/null && return 0
+      return 1
+    fi
+  done
+  return 1
 }
 # vantage_install_holder: who holds the lock, from its first line ("pid N,
 # started ... by ...: arguments") and that process's run record.
@@ -221,7 +240,8 @@ vantage_run_update() {
 }
 # vantage_run_close EXIT_CODE: the run that this process opened has ended.
 vantage_run_close() {
-  [[ -n "${VANTAGE_INSTALL_RUN:-}" && "${VANTAGE_INSTALL_RUN_PID:-}" == "$$" && "${_VI_CLOSED:-0}" != 1 ]] || return 0
+  # Only the process that opened it (not a subshell of it: BASHPID).
+  [[ -n "${VANTAGE_INSTALL_RUN:-}" && "${VANTAGE_INSTALL_RUN_PID:-}" == "${BASHPID:-$$}" && "${_VI_CLOSED:-0}" != 1 ]] || return 0
   _VI_CLOSED=1
   local code="${1:-0}"
   [[ "$code" =~ ^[0-9]+$ ]] || code=1
@@ -240,7 +260,11 @@ _vi_progress() {
 # the lock (with --wait it waits). The record ends with this process's exit.
 vantage_install_begin() {
   local wait=0 lock holder fd="" previous
-  [[ "${1:-}" != --wait ]] || { wait=1; shift; }
+  _VI_RECORD=0
+  while [[ "${1:-}" == --wait || "${1:-}" == --record ]]; do
+    [[ "$1" == --wait ]] && wait=1 || _VI_RECORD=1
+    shift
+  done
   vantage_install_inherited && return 0
   lock="$(_vi_lock)"
   if ! command -v flock >/dev/null; then
@@ -271,15 +295,76 @@ vantage_install_begin() {
   fi
   export VANTAGE_INSTALL_LOCK_HELD="$$:$(_vi_pid_start $$)"
   vantage_run_open terminal-module "$(IFS=,; printf '%s' "$*")" "${VANTAGE_INSTALL_LOG:-}"
-  # The record ends with this process. An EXIT trap set before is kept (it runs after).
-  previous="$(trap -p EXIT)"; previous="${previous#trap -- }"; previous="${previous% EXIT}"
+  _VI_MODULES="$*"
+  # The main script, for vantage_find_manifest (the last entry of the call stack).
+  _VI_SCRIPT="${BASH_SOURCE[${#BASH_SOURCE[@]}-1]:-$0}"
+  # The record ends with this process, whatever EXIT trap the installer sets:
+  # the trap set before is kept, and `trap ... EXIT` from now on sets the
+  # installer's part of the one EXIT trap (see _vi_exit).
+  previous="$(builtin trap -p EXIT)"; previous="${previous#trap -- }"; previous="${previous% EXIT}"
   if [[ -n "$previous" ]]; then eval "previous=$previous"; fi
-  # shellcheck disable=SC2064
-  trap "vantage_run_close \"\$?\"${previous:+; $previous}" EXIT
+  _VI_EXIT_ACTION="$previous"
+  trap() { _vi_trap "$@"; }
+  builtin trap _vi_exit EXIT
   return 0
 }
-# vantage_install_end [EXIT_CODE]: close this installer's record now (an
-# installer that replaces the EXIT trap calls it from its own trap).
+# _vi_trap: `trap` of an installer that took the lock. Its EXIT action runs
+# inside _vi_exit; every other signal and form goes to the builtin as it is.
+_vi_trap() {
+  local action signal
+  local -a others=()
+  # A subshell (`f() ( trap ... EXIT; ... )`) has EXIT traps of its own: the builtin's.
+  if (( $# < 2 )) || [[ "$1" == -p || "$1" == -l || "$1" == -P || "${BASHPID:-$$}" != "${VANTAGE_INSTALL_RUN_PID:-}" ]]; then
+    builtin trap "$@"; return
+  fi
+  if [[ "$1" == -- ]]; then shift; fi
+  action="$1"; shift
+  for signal in "$@"; do
+    if [[ "$signal" == EXIT || "$signal" == 0 || "$signal" == SIGEXIT ]]; then
+      if [[ "$action" == - ]]; then _VI_EXIT_ACTION=""; else _VI_EXIT_ACTION="$action"; fi
+    else
+      others+=("$signal")
+    fi
+  done
+  (( ${#others[@]} == 0 )) || builtin trap -- "$action" "${others[@]}"
+}
+_vi_set_status() { return "${1:-0}"; }
+# _vi_exit: the EXIT trap of an installer that took the lock: the run record
+# ends with the exit status, a successful --record run records its modules'
+# versions, then the installer's own EXIT action runs (with $? as it was).
+_vi_exit() {
+  local rc=$? module version manifest
+  set +e
+  if [[ "${BASHPID:-$$}" == "${VANTAGE_INSTALL_RUN_PID:-}" ]]; then
+    if (( rc == 0 && ${_VI_RECORD:-0} )); then
+      for module in ${_VI_MODULES:-}; do
+        manifest="$(vantage_find_manifest "$module")"
+        version="$(vantage_manifest_version "$manifest" "$module")"
+        if [[ -n "$version" ]]; then vantage_record_installed "$module" "$version"
+        else _vi_say "not recording the installed version of $module: no vantage-module.json declares its version here"; fi
+      done
+    fi
+    vantage_run_close "$rc"
+  fi
+  if [[ -n "${_VI_EXIT_ACTION:-}" ]]; then _vi_set_status "$rc"; eval "$_VI_EXIT_ACTION"; fi
+}
+# vantage_find_manifest ID [FOLDER]: the vantage-module.json that declares
+# module ID, in FOLDER (default: the folder of the installer that runs) or a
+# folder above it.
+vantage_find_manifest() {
+  local id="${1:-}" dir="${2:-}" level
+  [[ -n "$dir" ]] || dir="$(dirname -- "$(realpath -- "${_VI_SCRIPT:-$0}" 2>/dev/null || printf '%s' "${_VI_SCRIPT:-$0}")")"
+  for (( level = 0; level < 8; level++ )); do
+    if [[ -f "$dir/vantage-module.json" ]] && grep -Eq "\"id\"[[:space:]]*:[[:space:]]*\"$id\"" "$dir/vantage-module.json" 2>/dev/null; then
+      printf '%s' "$dir/vantage-module.json"; return 0
+    fi
+    [[ "$dir" != / && -n "$dir" ]] || break
+    dir="$(dirname -- "$dir")"
+  done
+  return 0
+}
+# vantage_install_end [EXIT_CODE]: close this installer's record now (the
+# EXIT trap does it otherwise).
 vantage_install_end() { vantage_run_close "${1:-0}"; }
 # vantage_record_installed ID VERSION: record that module ID is installed at
 # VERSION in the computer's record of installed versions, as the platform

@@ -85,6 +85,7 @@ else
     # A copy staged without the helper (an older platform installer) still builds.
     vantage_progress() { :; }; vantage_progress_done() { :; }
 fi
+declare -F vantage_install_begin >/dev/null || vantage_install_begin() { :; }   # helper missing: no lock, no record
 warn() { printf '\033[1;33m!! \033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mxx \033[0m %s\n' "$*" >&2; exit 1; }
 
@@ -950,6 +951,14 @@ main() {
     esac
     case "${1:-install}" in
         install|--install-ramcleaner|--install-ramcleaner-tuning) print_install_banner ;;
+    esac
+    # One installation at a time (the shared helper): started on its own, this
+    # takes the platform's installation lock, publishes a run record that MUUUUI
+    # Admin -> Updates shows and, when it succeeds, records the installed version
+    # as the platform installer does; under the platform installer it inherits.
+    case "${1:-install}" in
+        install) vantage_install_begin --record ztop || exit 1 ;;
+        --uninstall|uninstall|--install-ramcleaner|--uninstall-ramcleaner|--install-ramcleaner-tuning) vantage_install_begin ztop || exit 1 ;;
     esac
     acquire_install_lock
     restore_checkout_ownership start

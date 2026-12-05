@@ -220,6 +220,16 @@ The bundled installer bootstraps any missing dependencies, builds in release mod
 ./installer.sh
 ```
 
+**One installation at a time.** Started on its own, the installer takes the
+VANTAGE installation lock (`/run/vantage-installer.lock`) before it changes
+anything, publishes a run record in `/run/vantage/installs` that MUUUUI
+**Admin → Updates** shows live (origin, step, percentage), and stops naming the
+other installation while one runs. When it succeeds it records `ztop` (an install; a removal and the ramcleaner commands take the lock only) with
+the version of `vantage-module.json` in `/var/lib/vantage/installed-versions.tsv`,
+as the platform installer does, so Admin → Updates shows the version installed.
+Under the platform installer it inherits the lock and records nothing itself.
+The shared helper is `scripts/vantage-progress.sh`, an identical copy of the VANTAGE one.
+
 If `cargo` is missing or the active `rustc` is older than 1.88, the installer fetches the pinned Rust 1.88.0 toolchain automatically via rustup (minimal profile). Long Rust/toolchain/build steps print elapsed progress lines so the install does not appear stalled while downloads are running. Missing C build tools (`cc`, `make`) come from your distro's package manager (apt / dnf / yum / pacman / zypper / apk are auto-detected). The NVIDIA driver is **not** auto-installed (kernel modules and secure boot make that unsafe from a shell script); the installer warns if it's missing, and ztop will still run with the GPU panel showing `n/a`.
 
 Run the installer as your normal user. `sudo` is invoked only for the package install + final copy steps; the cargo build runs as the current user. On hardware where NVML needs elevated privileges for per-process GPU utilization, install normally and run the installed binary with `sudo ztop`.
