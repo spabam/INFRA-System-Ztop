@@ -4,7 +4,7 @@ Copyright © [2026] [Andrea Bodei www.andreabodei.com]. All rights reserved.
 
 ## 1. Ownership
 
-[Copyright Owner’s Full Legal Name] (the “Owner”) retains all copyright and other intellectual property rights the Owner holds in [Software Name] (the “Software”), including its source code, compiled code and accompanying documentation. This Licence grants limited permission to use the Software. All other rights are reserved.
+Andrea Bodei (the “Owner”) retains all copyright and other intellectual property rights the Owner holds in Ztop (the “Software”), including its source code, compiled code and accompanying documentation. This Licence grants limited permission to use the Software. All other rights are reserved.
 
 ## 2. Permitted use
 
@@ -26,4 +26,4 @@ This Licence is subject to any rights and exceptions that applicable law makes n
 
 Subject to applicable law, the Owner may terminate this Licence by written notice if you materially breach its terms. Upon termination, you must stop using the Software and remove the copies under your control, except where applicable law permits or requires you to retain them.
 
-For modification requests, contact [Owner’s Email Address].
+For modification requests, contact info@andreabodei.com.
