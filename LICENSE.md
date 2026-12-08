@@ -1,6 +1,7 @@
+<!-- Copyrights to Andrea Bodei 2026-2036 www.andreabodei.com -->
 # Proprietary Software Licence
 
-Copyright © [2026] [Andrea Bodei www.andreabodei.com]. All rights reserved.
+Copyright © 2026-2036 Andrea Bodei — www.andreabodei.com. All rights reserved.
 
 ## 1. Ownership
 
