@@ -1,3 +1,4 @@
+<!-- Copyrights to Andrea Bodei 2026-2036 www.andreabodei.com -->
 # ztop-ramcleaner
 
 An optional memory-management companion to ZTOP. The normal monitor install does

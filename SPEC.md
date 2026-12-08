@@ -1,3 +1,4 @@
+<!-- Copyrights to Andrea Bodei 2026-2036 www.andreabodei.com -->
 # ZTOP Current Engineering Contract
 
 This document is the implementation contract for the current unreleased ZTOP

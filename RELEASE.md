@@ -1,3 +1,4 @@
+<!-- Copyrights to Andrea Bodei 2026-2036 www.andreabodei.com -->
 # ZTOP Release Checklist
 
 ZTOP is still unreleased. Before tagging a public build, complete this checklist

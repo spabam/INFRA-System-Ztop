@@ -1,3 +1,4 @@
+<!-- Copyrights to Andrea Bodei 2026-2036 www.andreabodei.com -->
 # Changelog
 
 All notable changes to ZTOP are documented in this file.

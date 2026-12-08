@@ -1,3 +1,4 @@
+# Copyrights to Andrea Bodei 2026-2036 www.andreabodei.com
 """Exercise the build/publication boundary using isolated fake Cargo artifacts."""
 
 import os
