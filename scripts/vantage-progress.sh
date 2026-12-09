@@ -1,4 +1,4 @@
-# Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
+# Copyrights to Andrea Bodei 2026-2036 www.andreabodei.com
 # shellcheck shell=bash
 # Copyright (c) 2026 Andrea Bodei — www.andreabodei.com
 # VANTAGE installer progress: one helper for every product installer.
@@ -439,3 +439,4 @@ for entry in json.loads(manifest.read_text()).get('modules', []):
     print(version)
 MANIFEST
 }
+# Copyrights to Andrea Bodei 2026-2036 www.andreabodei.com
