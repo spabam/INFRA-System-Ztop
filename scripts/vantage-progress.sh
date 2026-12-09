@@ -138,6 +138,7 @@ _vi_field() { # _vi_field JSON NAME: a number or a string field of a run record
 vantage_install_inherited() {
   [[ -n "${VANTAGE_PROGRESS_FILE:-}" ]] && return 0
   local held="${VANTAGE_INSTALL_LOCK_HELD:-}" holder="" line pid stat
+  local -a fields
   if [[ -n "$held" && "${held%%:*}" != "$$" ]] && _vi_alive "${held%%:*}" "${held#*:}"; then return 0; fi
   # sudo clears the environment: the holder named on the lock's first line is
   # then recognised as an ancestor of this process.
@@ -147,7 +148,8 @@ vantage_install_inherited() {
   pid="${BASHPID:-$$}"
   while [[ "$pid" =~ ^[0-9]+$ ]] && (( pid > 1 )); do
     read -r stat < "/proc/$pid/stat" 2>/dev/null || return 1
-    stat="${stat##*) }"; pid="$(set -- $stat; printf '%s' "${2:-}")"
+    read -r -a fields <<< "${stat##*) }"
+    pid="${fields[1]:-}"
     if [[ "$pid" == "$holder" ]]; then
       command -v flock >/dev/null && ! flock -n "$(_vi_lock)" true 2>/dev/null && return 0
       return 1
@@ -186,6 +188,8 @@ vantage_run_open() {
   local dir file record now pid started status ended
   dir="$(_vi_runs)"; now="$(date +%s)"
   if [[ ! -d "$dir" ]]; then
+    # Only the run directory's mode is specified; parents follow the caller's umask.
+    # shellcheck disable=SC2174
     mkdir -p -m 0755 "$dir" 2>/dev/null || { (( EUID == 0 )) || sudo -n install -d -m 0755 "$dir" 2>/dev/null; } || true
   fi
   for file in "$dir"/*.json; do
@@ -200,7 +204,8 @@ vantage_run_open() {
   done
   export VANTAGE_INSTALL_RUN="$dir/$now-$$.json" VANTAGE_INSTALL_RUN_ID="$now-$$"
   export VANTAGE_INSTALL_RUN_ORIGIN="${1:-terminal-module}" VANTAGE_INSTALL_RUN_MODULES="${2:-}"
-  export VANTAGE_INSTALL_RUN_PID="$$" VANTAGE_INSTALL_RUN_PID_START="$(_vi_pid_start $$)"
+  VANTAGE_INSTALL_RUN_PID_START="$(_vi_pid_start $$)"
+  export VANTAGE_INSTALL_RUN_PID="$$" VANTAGE_INSTALL_RUN_PID_START
   export VANTAGE_INSTALL_RUN_STARTED="$now" VANTAGE_INSTALL_RUN_LOG="${3:-${VANTAGE_INSTALL_RUN_LOG:-}}"
   export VANTAGE_INSTALL_RUN_USER="${SUDO_USER:-$(id -un 2>/dev/null)}"
   _VI_PERCENT=0 _VI_STEP="starting" _VI_CLOSED=0
@@ -293,7 +298,8 @@ vantage_install_begin() {
     { printf 'pid %s, started %s by %s: %s\n' "$$" "$(date '+%Y-%m-%d %H:%M')" "${SUDO_USER:-$(id -un)}" "$args" > "$lock"; } 2>/dev/null ||
       printf 'pid %s, started %s by %s: %s\n' "$$" "$(date '+%Y-%m-%d %H:%M')" "$(id -un)" "$args" | sudo -n tee "$lock" >/dev/null 2>&1 || true
   fi
-  export VANTAGE_INSTALL_LOCK_HELD="$$:$(_vi_pid_start $$)"
+  VANTAGE_INSTALL_LOCK_HELD="$$:$(_vi_pid_start $$)"
+  export VANTAGE_INSTALL_LOCK_HELD
   vantage_run_open terminal-module "$(IFS=,; printf '%s' "$*")" "${VANTAGE_INSTALL_LOG:-}"
   _VI_MODULES="$*"
   # The main script, for vantage_find_manifest (the last entry of the call stack).
@@ -315,6 +321,8 @@ _vi_trap() {
   local -a others=()
   # A subshell (`f() ( trap ... EXIT; ... )`) has EXIT traps of its own: the builtin's.
   if (( $# < 2 )) || [[ "$1" == -p || "$1" == -l || "$1" == -P || "${BASHPID:-$$}" != "${VANTAGE_INSTALL_RUN_PID:-}" ]]; then
+    # Forward the caller's already-parsed trap arguments verbatim.
+    # shellcheck disable=SC2064
     builtin trap "$@"; return
   fi
   if [[ "$1" == -- ]]; then shift; fi

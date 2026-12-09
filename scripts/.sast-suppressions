@@ -1,0 +1,8 @@
+# Copyrights to Andrea Bodei 2026-2036 www.andreabodei.com
+# Reviewed SAST false positives (Security/SAST BACKEND.md §4).
+
+# Shared progress helper (identical copy of System/MUUUUI/deploy/vantage-progress.sh), reviewed 2026-12-09.
+bash.lang.correctness.unquoted-command-substitution-in-command vantage-progress.sh:57 -- arithmetic expansion $(( )): no word splitting
+bash.lang.correctness.unquoted-variable-expansion-in-command vantage-progress.sh:57 -- arithmetic expansion $(( )): no word splitting
+bash.lang.correctness.unquoted-variable-expansion-in-command vantage-progress.sh:77 -- arithmetic expansion $(( )): no word splitting
+bash.lang.security.ifs-tampering vantage-progress.sh:303 -- IFS is set only inside the $( ) subshell, to join "$*" with commas
