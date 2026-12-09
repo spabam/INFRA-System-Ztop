@@ -31,14 +31,18 @@ sudo -u spabam sast -o /home/spabam/Dropbox/Public/VANTAGE/docs/reports/sast-rep
   `/home/spabam/Dropbox/Public/VANTAGE/docs/reports/`, in a folder whose name starts with `sast-report-` (every engine
   skips such folders). The summary must show no *Not analysed* line, and every
   engine must complete; exit status 3 is not a pass.
-- Fix every real bug it reports in the code you added or changed, and every
-  critical or high finding in the module. Check each finding against the code
+- Fix every result it reports: running SAST is not enough. Every
+  finding in the module, of every severity and from every engine, and not only
+  in the code you changed, must be fixed in the code or, when it is not a bug,
+  recorded as a reviewed false positive. An unresolved finding is an open bug
+  and the change is not complete while one remains. Check each finding against the code
   first. Mark a confirmed false positive at its line with the engine's
   suppression comment and a reason (`# nosec B602 -- ...`, `nosemgrep: <rule>`,
   `gitleaks:allow`), or, where no comment is possible, in a
   `.sast-suppressions` file (`<rule> <path>[:<line>] -- <reason>`). Never edit third-party or vendored code to silence a
   finding; report it to the user instead.
-- Scan again until no real bug remains. In the final message, say what SAST
+- Scan again until every engine completes and the summary shows 0
+  findings (reviewed false positives are listed as *Suppressed*). In the final message, say what SAST
   found, what was fixed and which findings were judged false positives.
 
 The full rule is "Mandatory SAST check of code changes" in
