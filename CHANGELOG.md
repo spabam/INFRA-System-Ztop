@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.9.21+20261209.0526] — 2026-12-09
+
+- Security: serde_json 1.0.150 -> 1.0.157 (medium advisory) in Cargo.lock
+
 ## [0.9.20+20261205.1200] — 2026-12-05
 
 - The shared installer helper (vantage-progress.sh) takes the platform installation lock, publishes run records and records installed versions for installers started on their own.
