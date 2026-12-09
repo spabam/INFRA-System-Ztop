@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.9.22+20261209.1341] — 2026-12-09
+
+- Security: the opt-in GPU debug log in the temp folder is opened with O_NOFOLLOW and mode 0600; reviewed SAST findings recorded (nosemgrep comments, tests/.sast-suppressions)
+
 ## [0.9.21+20261209.0526] — 2026-12-09
 
 - Security: serde_json 1.0.150 -> 1.0.157 (medium advisory) in Cargo.lock

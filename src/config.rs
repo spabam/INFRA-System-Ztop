@@ -224,6 +224,7 @@ mod tests {
     #[test]
     fn explicit_config_path_is_loaded_and_missing_explicit_file_errors() {
         let path =
+            // nosemgrep: rust.lang.security.temp-dir -- test fixture folder with a unique name under the system temp dir, not a security decision
             std::env::temp_dir().join(format!("ztop-config-test-{}.toml", std::process::id()));
         struct RemoveFile(std::path::PathBuf);
         impl Drop for RemoveFile {

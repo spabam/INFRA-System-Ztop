@@ -104,6 +104,7 @@ impl GpuProbe {
         let (nvml, library_path, private_library) = init_nvml_with(
             |path| Nvml::builder().lib_path(path).init(),
             || {
+                // nosemgrep: rust.lang.security.current-exe -- locates the private NVML library next to this binary via /proc/self/exe
                 let executable = std::env::current_exe().ok()?;
                 let version = std::fs::read_to_string("/sys/module/nvidia/version").ok()?;
                 private_nvml_path(&executable, &version)
@@ -443,6 +444,7 @@ impl Drop for GpuProbe {
         // for the v2 memory API needs an explicit shutdown.
         if let Some(raw) = &self.nvml_raw {
             if raw.nvmlShutdown.is_ok() {
+                // nosemgrep: rust.lang.security.unsafe-usage -- reviewed FFI call (statfs, NVML) with valid owned arguments
                 unsafe {
                     raw.nvmlShutdown();
                 }
@@ -459,13 +461,19 @@ impl Drop for GpuProbe {
 fn open_debug_log() -> Option<std::fs::File> {
     let value = std::env::var_os("ZTOP_DEBUG_GPU")?;
     let path = if value.is_empty() || value == "1" {
+        // nosemgrep: rust.lang.security.temp-dir -- opt-in debug log; opened below with O_NOFOLLOW and mode 0600
         std::env::temp_dir().join("ztop-gpu-debug.log")
     } else {
         std::path::PathBuf::from(value)
     };
+    // The default path is in the shared temp directory: never follow a planted
+    // link there, and keep the diagnostics private to the user.
+    use std::os::unix::fs::OpenOptionsExt;
     match std::fs::OpenOptions::new()
         .create(true)
         .append(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(&path)
     {
         Ok(f) => {
@@ -497,6 +505,7 @@ struct ActiveMemoryInfo {
 
 #[cfg(target_os = "linux")]
 fn load_nvml_raw(library_path: &OsStr) -> Option<NvmlLib> {
+    // nosemgrep: rust.lang.security.unsafe-usage -- reviewed FFI call (statfs, NVML) with valid owned arguments
     unsafe {
         let nvml_raw = NvmlLib::new(library_path).ok()?;
 
@@ -517,6 +526,7 @@ fn memory_info_active(nvml_raw: Option<&NvmlLib>, index: u32) -> Option<ActiveMe
         return None;
     }
 
+    // nosemgrep: rust.lang.security.unsafe-usage -- reviewed FFI call (statfs, NVML) with valid owned arguments
     unsafe {
         let mut device: nvmlDevice_t = mem::zeroed();
         if nvml_raw.nvmlDeviceGetHandleByIndex_v2(index, &mut device)

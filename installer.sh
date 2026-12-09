@@ -162,6 +162,7 @@ restore_checkout_ownership() {
         fi
     fi
     # Only the mismatched entries: a recursive chown makes Dropbox re-index the whole tree.
+    # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
     $elevate find "$HERE" \( ! -user "${owner%%:*}" -o ! -group "${owner#*:}" \) -exec chown -h "$owner" {} + || true
     foreign="$(foreign_owned "$owner")"
     [ -n "$foreign" ] || return 0
@@ -481,12 +482,19 @@ pkg_install() {
     pm=$(detect_pkg_manager)
     need_sudo
     case "$pm" in
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         apt)    $SUDO apt-get update -y >/dev/null
+                # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
                 $SUDO apt-get install -y "$@" ;;
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         dnf)    $SUDO dnf install -y "$@" ;;
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         yum)    $SUDO yum install -y "$@" ;;
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         pacman) $SUDO pacman -S --needed --noconfirm "$@" ;;
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         zypper) $SUDO zypper install -y "$@" ;;
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         apk)    $SUDO apk add --no-cache "$@" ;;
         *)      die "no supported package manager found; install [$*] manually" ;;
     esac
@@ -567,6 +575,7 @@ ensure_build_tools() {
         dnf)    pkg_install gcc make pkg-config ;;
         yum)    pkg_install gcc make pkgconfig ;;
         pacman) pkg_install base-devel ;;
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         zypper) need_sudo; $SUDO zypper install -y -t pattern devel_basis ;;
         apk)    pkg_install build-base ;;
         *)      die "no supported package manager; install a C compiler and make manually" ;;
@@ -715,32 +724,41 @@ install_ramcleaner() {
     [[ "$RC_TARGET" =~ ^/[a-zA-Z0-9_./-]+$ ]] || die "ramcleaner PREFIX must be an absolute path without spaces or shell metacharacters"
     log "installing optional ramcleaner (new configuration: preview only)"
     need_sudo
+    # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
     $SUDO install -D -m 0755 "$HERE/$RC_SRC_DIR/$RC_NAME" "$RC_TARGET"
+    # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
     $SUDO install -d -m 0755 "$RC_CONF_DIR" "$RC_STATE_DIR"
     if [ -e "$RC_CONF" ]; then
         log "  config: $RC_CONF exists; operator settings preserved (may already be active)"
     else
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         $SUDO install -m 0644 "$HERE/$RC_SRC_DIR/ramcleaner.conf" "$RC_CONF"
     fi
     if [ ! -e "$RC_LOG" ]; then
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         $SUDO install -D -m 0640 /dev/null "$RC_LOG"
     fi
     if [ -d /etc/logrotate.d ]; then
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         $SUDO install -m 0644 "$HERE/$RC_SRC_DIR/logrotate.ztop-ramcleaner" "$RC_LOGROTATE"
     fi
 
     # Report capabilities even when current pressure triggers no tier.
+    # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
     $SUDO "$RC_TARGET" --status || die "ramcleaner capability inspection failed"
     # Verify in preview before enabling the scheduler, including on reinstalls.
+    # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
     $SUDO "$RC_TARGET" --dry-run --verbose || die "ramcleaner preview failed; cron was not updated; see $RC_LOG"
     local tmp
     tmp=$(mktemp) || die "mktemp failed"
     sed "s|__RC_BIN__|$RC_TARGET|g" "$HERE/$RC_SRC_DIR/cron.d.ztop-ramcleaner" >"$tmp"
+    # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
     if ! $SUDO install -m 0644 -o root -g root "$tmp" "$RC_CRON"; then
         rm -f "$tmp"
         die "could not install ramcleaner cron entry"
     fi
     rm -f "$tmp"
+    # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
     log "installed: $($SUDO "$RC_TARGET" --version)"
     log "  preview verified; cron scheduled every 10 min using $RC_CONF"
     log "  one active pass: sudo $RC_TARGET --apply"
@@ -756,6 +774,7 @@ uninstall_ramcleaner() {
     # Remove cron first so no pass can start while the script is disappearing.
     for f in "$RC_CRON" "$RC_LOGROTATE" "$RC_TARGET"; do
         if [ -e "$f" ]; then
+            # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
             $SUDO rm -f "$f" && log "removed $f" && removed=1
         fi
     done
@@ -774,8 +793,10 @@ install_ramcleaner_tuning() {
     command -v sysctl >/dev/null 2>&1 || die "sysctl is required for kernel tuning"
     grep -qs '^/dev/zram' /proc/swaps || die "this tuning profile requires active zram; review $src and configure zram first"
     need_sudo
+    # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
     $SUDO install -m 0644 "$src" "$RC_SYSCTL"
     log "installed $RC_SYSCTL"
+    # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
     if $SUDO sysctl -p "$RC_SYSCTL"; then
         log "ramcleaner sysctls reloaded"
     else
@@ -796,6 +817,7 @@ uninstall() {
     need_sudo
     if [ -e "$TARGET" ]; then
         log "removing $TARGET"
+        # nosemgrep: bash.lang.correctness.unquoted-variable-expansion-in-command -- $SUDO/$elevate is an optional command prefix (empty as root, sudo otherwise) that must expand to no word when empty
         $SUDO rm -f "$TARGET"
     else
         warn "$TARGET does not exist; nothing to uninstall"

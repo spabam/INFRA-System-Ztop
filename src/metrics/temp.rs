@@ -152,6 +152,7 @@ mod tests {
     impl Fixture {
         fn new(test: &str) -> Self {
             let root =
+                // nosemgrep: rust.lang.security.temp-dir -- test fixture folder with a unique name under the system temp dir, not a security decision
                 std::env::temp_dir().join(format!("ztop-temp-{}-{test}", std::process::id()));
             fs::remove_dir_all(&root).ok();
             fs::create_dir_all(&root).unwrap();

@@ -576,6 +576,7 @@ fn usage(mount: &Mount) -> Option<Usage> {
     // SAFETY: `path` is a NUL-terminated string and `stat` is a writable
     // buffer of the size statfs(2) fills in. It is read only after the call
     // reports success, which is when the kernel has initialized all of it.
+    // nosemgrep: rust.lang.security.unsafe-usage -- reviewed FFI call (statfs, NVML) with valid owned arguments
     let stat = unsafe {
         if libc::statfs(path.as_ptr(), stat.as_mut_ptr()) != 0 {
             return None;
@@ -612,6 +613,7 @@ mod tests {
     impl Fixture {
         fn new(test: &str) -> Self {
             let root =
+                // nosemgrep: rust.lang.security.temp-dir -- test fixture folder with a unique name under the system temp dir, not a security decision
                 std::env::temp_dir().join(format!("ztop-disk-{}-{test}", std::process::id()));
             fs::remove_dir_all(&root).ok();
             for dir in ["block", "class/block", "dev/block", "devices", "fs/btrfs"] {
