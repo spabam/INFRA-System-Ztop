@@ -47,3 +47,29 @@ evidence, and anything a comment would change. `COPYRIGHT` covers the files that
 cannot hold a comment.
 
 Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
+
+## Mandatory SAST check
+
+Every change to a file of code in this module (anything that runs or is
+built: source, scripts, installers, tests, build and container files, executed
+configuration; documentation alone is exempt) must be scanned with the VANTAGE
+SAST command, and the bugs it finds fixed, before the change is complete:
+
+```bash
+sudo -u spabam sast -o /tmp/sast-ztop-$(date +%s) /home/spabam/Dropbox/Public/VANTAGE/System/Ztop
+```
+
+- Run it as the owner of the files (`spabam`). The summary must show no
+  *Not analysed* line, and every engine must complete; exit status 3 is not a
+  pass.
+- Fix every real bug it reports in the code you added or changed, and every
+  critical or high finding in the module. Check each finding against the code
+  first. Mark a confirmed false positive at its line with the engine's
+  suppression comment and a reason (`# nosec B602 -- ...`, `nosemgrep: <rule>`,
+  `gitleaks:allow`). Never edit third-party or vendored code to silence a
+  finding; report it to the user instead.
+- Scan again until no real bug remains. In the final message, say what SAST
+  found, what was fixed and which findings were judged false positives.
+
+The full rule is "Mandatory SAST check of code changes" in
+`/home/spabam/Dropbox/Public/VANTAGE/AGENTS.md`.
