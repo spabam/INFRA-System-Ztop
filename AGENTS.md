@@ -23,12 +23,12 @@ configuration; documentation alone is exempt) must be scanned with the VANTAGE
 SAST command, and the bugs it finds fixed, before the change is complete:
 
 ```bash
-sudo -u spabam sast -o /home/spabam/Dropbox/Public/VANTAGE/docs/reports/sast-report-ztop-$(date -u +%Y%m%dT%H%M%SZ) \
+sudo -u spabam sast -o /home/spabam/Dropbox/Public/VANTAGE/docs/reports/SAST/sast-report-ztop-$(date -u +%Y%m%dT%H%M%SZ) \
   /home/spabam/Dropbox/Public/VANTAGE/System/Ztop
 ```
 
 - Run it as the owner of the files (`spabam`). Save the report in
-  `/home/spabam/Dropbox/Public/VANTAGE/docs/reports/`, in a folder whose name starts with `sast-report-` (every engine
+  `/home/spabam/Dropbox/Public/VANTAGE/docs/reports/SAST/`, in a folder whose name starts with `sast-report-` (every engine
   skips such folders). The summary must show no *Not analysed* line, and every
   engine must complete; exit status 3 is not a pass.
 - Fix every result it reports: running SAST is not enough. Every
@@ -44,6 +44,8 @@ sudo -u spabam sast -o /home/spabam/Dropbox/Public/VANTAGE/docs/reports/sast-rep
 - Scan again until every engine completes and the summary shows 0
   findings (reviewed false positives are listed as *Suppressed*). In the final message, say what SAST
   found, what was fixed and which findings were judged false positives.
+- SAST reports are temporary: once the final scan shows 0 findings, delete
+  this module's `sast-report-*` folders from `/home/spabam/Dropbox/Public/VANTAGE/docs/reports/SAST/`.
 
 The full rule is "Mandatory SAST check of code changes" in
 `/home/spabam/Dropbox/Public/VANTAGE/AGENTS.md`.
