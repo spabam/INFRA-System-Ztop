@@ -15,6 +15,13 @@ and data, generated output, checksummed files and applied migrations, records an
 evidence, and anything a comment would change. `COPYRIGHT` covers the files that
 cannot hold a comment.
 
+## VANTAGE workspace ownership
+
+Every file, directory and symbolic link in the VANTAGE checkout must be owned by
+`spabam:spabam`, including generated and hidden files, ignored paths and Git metadata.
+Run workspace writes as `spabam` whenever possible. After the last write, check both
+owner and group. Correct mismatches without following symbolic links, then verify again.
+
 ## Mandatory SAST check
 
 Every change to a file of code in this module (anything that runs or is
