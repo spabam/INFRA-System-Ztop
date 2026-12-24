@@ -28,7 +28,15 @@ one process row.
 
 ## Manual Hardware Checks
 
-- Run unprivileged on a host without NVIDIA; the GPU panel must show `n/a`.
+- Run unprivileged on a host without NVIDIA or AMD Radeon; the GPU panel must
+  show `n/a`.
+- Run on a host with an AMD Radeon (`amdgpu` driver): the panel must show the
+  name, load, temperature, power and VRAM, and the values must match
+  `/sys/class/drm/card<N>/device` (`gpu_busy_percent`, `mem_info_vram_*`,
+  `mem_info_gtt_*`). On an integrated GPU the VRAM total must be the memory the
+  firmware reserves (`mem_info_vram_total`) and RAM plus VRAM must not exceed
+  the installed memory. Unprivileged, your own processes must show GPU% and
+  VRAM%; as root, all of them.
 - Run unprivileged on a host with NVIDIA; device panels must populate.
 - Run as root or with `CAP_SYS_ADMIN` on NVIDIA; per-process GPU% should
   populate when the driver supports it.

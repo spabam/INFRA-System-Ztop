@@ -5,6 +5,8 @@
 mod cpu;
 mod disk;
 mod gpu;
+#[cfg(target_os = "linux")]
+mod gpu_amd;
 mod memory;
 mod process;
 mod temp;
@@ -21,6 +23,8 @@ use crate::app::{AppState, SortMode};
 use crate::cli::Cli;
 
 pub use disk::DiskSnapshot;
+#[cfg(test)]
+pub use gpu::GpuVendor;
 pub use gpu::{GpuSampleStatus, GpuSnapshot, PerPidGpu};
 pub use process::ProcRow;
 
@@ -118,8 +122,8 @@ impl Collector {
         let gpu = if cli.no_gpu {
             None
         } else {
-            match gpu::GpuProbe::init(!cli.no_pid_gpu, cli.verbose) {
-                Ok(probe) => Some(Box::new(probe) as Box<dyn gpu::GpuBackend>),
+            match gpu::init_backends(!cli.no_pid_gpu, cli.verbose) {
+                Ok(backend) => Some(backend),
                 Err(e) => {
                     eprintln!("ztop: GPU init failed ({e}); continuing without GPU metrics");
                     None
@@ -186,6 +190,7 @@ impl Collector {
                 snap.status = GpuSampleStatus::Unavailable;
                 snap.util_pct = None;
                 snap.temp_c = None;
+                snap.power_w = None;
                 snap.util_peak_pct = None;
                 snap.vram_peak_used_bytes = None;
             } else {
@@ -357,7 +362,7 @@ impl GpuPeakHistory {
 mod tests {
     use super::{
         combined_per_pid, Collector, DiskSnapshot, GpuPeakHistory, GpuSampleStatus, GpuSnapshot,
-        PerPidGpu, Snapshot, GPU_FAIL_GRACE_SAMPLES, SNAPSHOT_SCHEMA_VERSION,
+        GpuVendor, PerPidGpu, Snapshot, GPU_FAIL_GRACE_SAMPLES, SNAPSHOT_SCHEMA_VERSION,
     };
     use std::{
         collections::{HashMap, VecDeque},
@@ -682,6 +687,10 @@ mod tests {
         assert_eq!(json["gpus"][0]["id"], "gpu-0");
         assert_eq!(json["gpus"][0]["index"], 0);
         assert_eq!(json["gpus"][0]["status"], "stale");
+        assert_eq!(json["gpus"][0]["vendor"], "nvidia");
+        assert_eq!(json["gpus"][0]["unified_memory"], false);
+        assert!(json["gpus"][0]["power_w"].is_null());
+        assert!(json["gpus"][0]["shared_total_bytes"].is_null());
         assert_eq!(json["gpus"][0]["sampled_at_unix_ms"], 1);
         assert!(json["gpus"][0]["util_pct"].is_null());
         assert!(json["gpus"][0]["temp_c"].is_null());
@@ -711,14 +720,19 @@ mod tests {
             index,
             id: format!("gpu-{index}"),
             name: "GPU".into(),
+            vendor: GpuVendor::Nvidia,
             sampled_at_unix_ms: 1,
             status: GpuSampleStatus::Fresh,
             util_pct: Some(util_pct),
             util_peak_pct: None,
             temp_c: Some(40),
+            power_w: None,
             vram_used_bytes,
             vram_peak_used_bytes: None,
             vram_total_bytes: 2_000,
+            unified_memory: false,
+            shared_used_bytes: None,
+            shared_total_bytes: None,
             per_pid: HashMap::new(),
         }
     }

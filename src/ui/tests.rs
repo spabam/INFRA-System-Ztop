@@ -1,7 +1,7 @@
 // Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
 use super::*;
 use crate::app::SortMode;
-use crate::metrics::{DiskSnapshot, ProcRow, SNAPSHOT_SCHEMA_VERSION};
+use crate::metrics::{DiskSnapshot, GpuVendor, ProcRow, SNAPSHOT_SCHEMA_VERSION};
 use ratatui::{backend::TestBackend, Terminal};
 use std::collections::HashMap;
 
@@ -193,6 +193,79 @@ fn stale_and_unavailable_gpu_values_are_not_presented_as_fresh() {
     assert!(!rendered.contains("99%"));
     assert!(!rendered.contains("23.0"));
     assert!(rendered.contains("VRAM n/a"));
+}
+
+#[test]
+fn radeon_panel_shows_power_and_ram_borrowed_by_a_unified_memory_gpu() {
+    const GIB: u64 = 1_073_741_824;
+    let mut snap = snapshot(1, 8, 2);
+    let gpu = &mut snap.gpus[0];
+    gpu.name = "AMD Radeon 8060S".into();
+    gpu.vendor = GpuVendor::Amd;
+    gpu.power_w = Some(29.6);
+    gpu.vram_peak_used_bytes = None;
+    gpu.vram_used_bytes = 2 * GIB;
+    gpu.vram_total_bytes = 128 * GIB;
+    gpu.unified_memory = true;
+    gpu.shared_used_bytes = Some(GIB);
+    gpu.shared_total_bytes = Some(32 * GIB);
+    let rendered = render(120, 40, &mut AppState::default(), &snap);
+    assert!(
+        rendered.contains("│AMD Radeon 8060S | 30 W package | borrows RAM: 1.0 of 32.0 GiB "),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("│VRAM    2.0 / 128+32 GiB   1.6%"),
+        "{rendered}"
+    );
+
+    // The bar starts in the column of the GPU bar above it, and the compact
+    // forms write the total the same way.
+    let rows: Vec<&str> = rendered.lines().collect();
+    let bar = |start: &str| {
+        let row = rows.iter().find(|row| row.starts_with(start)).unwrap();
+        row.chars().position(|c| c == '[').unwrap()
+    };
+    assert_eq!(bar("│VRAM "), bar("│GPU "), "{rendered}");
+    for height in [16, 12, 10] {
+        let compact = render(120, height, &mut AppState::default(), &snap);
+        assert!(compact.contains("VRAM 2.0/128+32 GiB"), "{compact}");
+    }
+
+    // A discrete card reports its own board power; what it borrows from the
+    // RAM is not shown.
+    let gpu = &mut snap.gpus[0];
+    gpu.name = "AMD Radeon RX 7900 XTX".into();
+    gpu.unified_memory = false;
+    gpu.power_w = Some(301.4);
+    let rendered = render(120, 40, &mut AppState::default(), &snap);
+    assert!(
+        rendered.contains("│AMD Radeon RX 7900 XTX | 301 W "),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("borrows"), "{rendered}");
+    assert!(
+        rendered.contains("│VRAM    2.0 / 128.0 GiB   1.6%"),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn a_gpu_whose_driver_reports_no_memory_says_so_instead_of_zero_of_zero() {
+    let mut snap = snapshot(1, 8, 2);
+    let gpu = &mut snap.gpus[0];
+    gpu.util_pct = None;
+    gpu.util_peak_pct = None;
+    gpu.vram_used_bytes = 0;
+    gpu.vram_total_bytes = 0;
+    gpu.vram_peak_used_bytes = Some(0);
+    for height in [40, 12] {
+        let rendered = render(100, height, &mut AppState::default(), &snap);
+        assert!(rendered.contains("VRAM n/a"), "{rendered}");
+        assert!(!rendered.contains("0.0/0.0"), "{rendered}");
+        assert!(!rendered.contains("/   0.0 GiB"), "{rendered}");
+        assert!(!rendered.contains("peak VRAM"), "{rendered}");
+    }
 }
 
 #[test]
@@ -612,11 +685,16 @@ fn snapshot(gpu_count: usize, cores: usize, processes: usize) -> Snapshot {
                 index: index as u32,
                 id: format!("test-gpu-{index}"),
                 name: format!("RTX Test {index}"),
+                vendor: GpuVendor::Nvidia,
                 sampled_at_unix_ms: 1_783_261_200_000,
                 status: GpuSampleStatus::Fresh,
                 util_pct: Some(42),
                 util_peak_pct: Some(42),
                 temp_c: Some(71),
+                power_w: None,
+                unified_memory: false,
+                shared_used_bytes: None,
+                shared_total_bytes: None,
                 vram_used_bytes: 4 * 1_073_741_824,
                 vram_peak_used_bytes: Some(4 * 1_073_741_824),
                 vram_total_bytes: 24 * 1_073_741_824,

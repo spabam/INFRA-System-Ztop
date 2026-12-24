@@ -1,8 +1,9 @@
+<!-- Copyrights to Andrea Bodei 2026-2036 www.andreabodei.com -->
 # ZTOP
 
-`ZTOP` is a tool to monitor CPU, RAM, GPU, VRAM and disks in the top/htop style and with modern compatibility to nvidia drivers (it works where btop fails). Written from scratch in Rust. `by Andrea Bodei info@andreabodei.com 2026`.
+`ZTOP` is a tool to monitor CPU, RAM, GPU, VRAM and disks in the top/htop style and with modern compatibility to nvidia drivers (it works where btop fails) and to AMD Radeon GPUs, unified memory included. Written from scratch in Rust. `by Andrea Bodei info@andreabodei.com 2026`.
 
-**Status:** v0.9.22+20261209.1341 (unreleased development build). See [Versioning](#versioning), [`CHANGELOG.md`](./CHANGELOG.md), and [`SPEC.md`](./SPEC.md) for release history and the current engineering contract.
+**Status:** v0.10.2+20261224.1718 (unreleased development build). See [Versioning](#versioning), [`CHANGELOG.md`](./CHANGELOG.md), and [`SPEC.md`](./SPEC.md) for release history and the current engineering contract.
 
 A simple, clean, real-time Linux system monitor inspired by `btop`, focused on the essential metrics:
 
@@ -136,24 +137,60 @@ RAM, swap and VRAM capacities are in GiB with one decimal below 1000 GiB, whole 
 
 ### GPU Metrics
 
-Initial target: NVIDIA GPUs.
+Supported: NVIDIA GPUs and AMD Radeon GPUs, discrete and integrated.
 
-- GPU model (e.g. `NVIDIA GeForce RTX 4070 Laptop GPU`, displayed on the first line of the GPU panel)
+- GPU model (e.g. `NVIDIA GeForce RTX 4070 Laptop GPU` or `AMD Radeon RX 7900 XTX`, displayed on the first line of the GPU panel)
 - GPU utilization
 - GPU temperature
 - VRAM used
 - VRAM total
 - VRAM percentage usage
 - GPU process usage where available
+- Power draw (Radeon)
 
-Multi-GPU systems are supported: every NVIDIA device gets its own panel
-(labeled `GPU0:`, `GPU1:`, … when more than one is present), and per-process
-VRAM is summed across devices while per-process GPU% reports the busiest
-device so it stays on a 0–100 scale.
+Multi-GPU systems are supported: every NVIDIA and Radeon device gets its own
+panel (labeled `GPU0:`, `GPU1:`, … when more than one is present, NVIDIA
+first), and per-process VRAM is summed across devices while per-process GPU%
+reports the busiest device so it stays on a 0–100 scale.
+
+#### AMD Radeon
+
+Radeon cards need nothing installed besides the kernel's `amdgpu` driver: ZTOP
+reads `/sys/class/drm`, the card's hwmon sensors and the DRM information of
+each process in `/proc`. It does not use `radeontop`, `rocm-smi` or `libdrm`.
+
+```text
+┌ GPU0 ────────────────────────────────────────────────────────────────────────┐
+│AMD Radeon 8060S | 30 W package | borrows RAM: 0.1 of 31.2 GiB                │
+│GPU   4% peak 12%  temp: 28°C            [█░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░]│
+│VRAM    0.6 / 128+31 GiB   0.5%          [░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░]│
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Unified memory.** An integrated Radeon (a Ryzen processor with graphics)
+  has no memory of its own. The firmware reserves part of the RAM for it (the
+  size is a BIOS setting), and that part is its VRAM. The system does not
+  count it as RAM, so RAM plus VRAM is the memory of the machine: with 192 GB
+  and 128 GB set for the GPU, ZTOP shows about 62.5 GiB of RAM and 128 GiB of
+  VRAM. The GPU may also borrow system RAM when it needs more. That memory
+  stays RAM, so the VRAM total is written as two parts, `128+31 GiB`: 128 GiB
+  reserved for the GPU plus up to 31 GiB it may borrow. The percentage and the
+  bar are of the reserved part. The first line shows how much is borrowed
+  now, as `borrows RAM: <used> of <limit> GiB`. The `VRAM%` column of a process counts
+  its reserved memory only.
+- **Power.** A discrete card shows the power of the board. An integrated GPU
+  has one sensor for the whole processor, shown as `W package`.
+- **Processes.** `GPU%` and `VRAM%` of a process come from the kernel. Without
+  root you see them for your own processes; the others show `—`. Run ZTOP as
+  root to see all of them. The first sample of a process has no `GPU%` yet.
+- **Sleeping cards.** The second card of a hybrid laptop sleeps while unused.
+  ZTOP does not wake it: it shows 0% and no temperature until something uses
+  the card.
+- **Old cards** on the legacy `radeon` driver report a temperature only; the
+  panel shows `VRAM n/a`.
 
 Future support:
 
-- AMD GPUs
 - Intel GPUs
 
 ### Process Table
@@ -287,7 +324,10 @@ Preview what would change without touching anything:
 
 The NVIDIA check preserves driver errors and verifies fresh GPU samples from
 the installed monitor. A detected but unusable NVIDIA setup makes `--check`
-return a nonzero status; machines without NVIDIA hardware can still install
+return a nonzero status. AMD Radeon cards on the `amdgpu` driver are counted
+from `/sys/class/drm`, and the installed monitor must show every one of them
+with fresh data; a `ztop` older than 0.10.0 fails this check on a Radeon host
+until it is reinstalled. Machines without a supported GPU can still install
 and use the CPU/RAM monitor. NVML's runtime library (`libnvidia-ml.so.1`) is
 sufficient; NVIDIA development packages are not required.
 Normal installation performs the same GPU verification after copying the
@@ -381,7 +421,7 @@ cargo build --release
 ./target/release/ztop
 ```
 
-The binary is about 2 MB stripped and has no runtime dependency on `libsensors` or `nvidia-smi` (NVML is loaded directly).
+The binary is about 2 MB stripped and has no runtime dependency on `libsensors`, `nvidia-smi`, `radeontop` or `libdrm` (NVML is loaded directly; Radeon figures are read from the kernel).
 
 Some NVIDIA drivers expose per-process GPU utilization only to root or processes with `CAP_SYS_ADMIN`. In that case, build/install as your normal user to keep project files owned by you, then run the installed monitor as root:
 
@@ -434,7 +474,7 @@ Number of processes shown (default 10, range 1–200):
 ztop --top 15
 ```
 
-Disable GPU monitoring and skip NVML entirely:
+Disable GPU monitoring: NVML is not loaded and no Radeon file is read:
 
 ```bash
 ztop --no-gpu
@@ -448,7 +488,7 @@ ztop --no-pid-gpu
 
 The NVIDIA driver may still open `/dev/nvidia-uvm` during NVML initialization or device telemetry, so `--no-pid-gpu` does not guarantee that ZTOP disappears from `lsof /dev/nvidia*`. Use `--no-gpu` when NVML initialization and GPU device access must be avoided.
 
-Disable temperature probing (the CPU sensor and the disk drives; the GPU reading comes with NVML's device sample):
+Disable temperature probing (the CPU sensor and the disk drives; the GPU reading comes with the GPU's device sample):
 
 ```bash
 ztop --no-temp
@@ -488,7 +528,7 @@ filesystems on several disks are split between them. `temp_c` is the drive's
 temperature in whole degrees Celsius, or `null` when the kernel exposes no
 sensor for the disk and with `--no-temp`.
 Per-PID GPU maps are internal and are intentionally omitted from JSON. Backward-incompatible
-JSON changes will bump `schema_version`. GPU records include a stable `id` and NVML `index`, a `status` (`fresh`, `stale`, or `unavailable`), and the time of their last observation. GPU utilization and temperature are `null` when unavailable; memory fields on stale/unavailable devices describe the last observation.
+JSON changes will bump `schema_version`. GPU records include a stable `id` (an NVIDIA UUID, or `pci-<address>` for a Radeon), an `index` (NVIDIA devices in NVML order, then Radeon devices), a `vendor` (`nvidia` or `amd`), a `status` (`fresh`, `stale`, or `unavailable`), and the time of their last observation. Radeon records also carry `power_w` (watts), `unified_memory`, and `shared_used_bytes` / `shared_total_bytes` (the system RAM the GPU has borrowed and may borrow; it is part of the RAM figures and never of `vram_used_bytes` or `vram_total_bytes`). For NVIDIA these are `null` and `false`. GPU utilization and temperature are `null` when unavailable; memory fields on stale/unavailable devices describe the last observation.
 
 ---
 
@@ -563,11 +603,13 @@ Version `0.1` (implemented, unreleased) covers:
 - CPU temperature (hwmon-first, thermal_zone fallback)
 - RAM used and total RAM
 - Swap used and total (panel displays "none configured" when there is no swap)
-- NVIDIA GPU name at the top of the GPU panel
-- NVIDIA GPU usage
-- NVIDIA GPU temperature
-- NVIDIA VRAM used and total VRAM
+- NVIDIA and AMD Radeon GPU name at the top of the GPU panel
+- GPU usage
+- GPU temperature
+- VRAM used and total VRAM (the memory reserved for the GPU on unified-memory Radeons)
+- Radeon power draw
 - Per-process VRAM via NVML (per-process GPU% degrades to `—` without root)
+- Per-process VRAM and GPU% on Radeon from the kernel's DRM file information
 - Top 10 processes by resource usage
 - Process owner
 - Command name
@@ -663,11 +705,12 @@ NVML can provide:
 
 ### AMD GPU
 
-Possible future sources:
+Kernel interfaces only, see [SPEC §2.4](./SPEC.md#24-amd-radeon):
 
 ```text
-rocm-smi
-/sys/class/drm/
+/sys/class/drm/card<N>/device/    gpu_busy_percent, mem_info_vram_*, mem_info_gtt_*
+.../device/hwmon/hwmon<N>/        temp1_input, power1_average
+/proc/<pid>/fdinfo/<fd>           drm-memory-*, drm-engine-* of each DRM client
 ```
 
 ### Intel GPU

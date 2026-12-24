@@ -341,6 +341,25 @@ fn usage_line(label: &'static str, used: u64, total: u64, area: Rect) -> Line<'s
     Line::from(spans)
 }
 
+/// `VRAM    0.6 / 128+31 GiB   0.5%  [░░░░]`: the VRAM row of a unified-memory
+/// GPU. The total is the memory reserved for the GPU plus the RAM it may
+/// borrow, in whole GiB so that the bar keeps its column. The percentage and
+/// the bar are of the reserved memory: the borrowable part is RAM and is
+/// counted in the RAM row.
+fn unified_usage_line(used: u64, reserved: u64, borrowable: u64, area: Rect) -> Line<'static> {
+    let pct = used as f64 / reserved.max(1) as f64 * 100.0;
+    let text = format!(
+        "  {:5.1} / {:.0}+{:.0} GiB {pct:5.1}%",
+        gib(used),
+        gib(reserved),
+        gib(borrowable)
+    );
+    let prefix_width = "VRAM".width() + text.width();
+    let mut spans = vec![Span::styled("VRAM", LABEL), Span::raw(text)];
+    append_aligned_bar(&mut spans, prefix_width, pct as f32, area);
+    Line::from(spans)
+}
+
 /// The unit a capacity is shown in, the bytes in one of it, and the decimals
 /// that keep the number within five columns: one decimal below 1000 GiB,
 /// whole GiB below 100000 GiB, TiB beyond that.
@@ -426,7 +445,19 @@ fn draw_gpu(f: &mut Frame, area: Rect, g: &GpuSnapshot, snap: &Snapshot, pages: 
         None
     }
     .unwrap_or_else(|| "n/a".into());
-    let vram = if available {
+    // A driver that reports no memory (legacy `radeon`) has a zero total.
+    let has_memory = available && g.vram_total_bytes > 0;
+    // Unified memory: the total is written as its two parts, the memory
+    // reserved for the GPU plus the RAM it may borrow (`128+31 GiB`).
+    let borrowable = g.shared_total_bytes.filter(|_| g.unified_memory);
+    let vram = if let Some(shared) = borrowable.filter(|_| has_memory) {
+        format!(
+            "{:.1}/{:.0}+{:.0} GiB",
+            gib(g.vram_used_bytes),
+            gib(g.vram_total_bytes),
+            gib(shared)
+        )
+    } else if has_memory {
         format!(
             "{:.1}/{:.1} GiB",
             gib(g.vram_used_bytes),
@@ -476,15 +507,34 @@ fn draw_gpu(f: &mut Frame, area: Rect, g: &GpuSnapshot, snap: &Snapshot, pages: 
             append_aligned_bar(&mut spans, 3 + gpu_text.width(), pct as f32, area);
         }
     }
-    let memory = if available {
+    let memory = if let Some(shared) = borrowable.filter(|_| has_memory) {
+        unified_usage_line(g.vram_used_bytes, g.vram_total_bytes, shared, area)
+    } else if has_memory {
         usage_line("VRAM", g.vram_used_bytes, g.vram_total_bytes, area)
     } else {
         Line::from(vec![Span::styled("VRAM", LABEL), Span::raw(" n/a")])
     };
     let mut name = g.name.clone();
-    if available {
+    if has_memory {
         if let Some(peak) = g.vram_peak_used_bytes {
             name.push_str(&format!(" | peak VRAM {:.1} GiB", gib(peak)));
+        }
+    }
+    if available {
+        if let Some(watts) = g.power_w {
+            // An integrated GPU's sensor measures the whole processor package.
+            let scope = if g.unified_memory { " package" } else { "" };
+            name.push_str(&format!(" | {watts:.0} W{scope}"));
+        }
+        // Unified memory: the VRAM row is the memory reserved for the GPU.
+        // What it borrows from the RAM on top is RAM, so it is named here
+        // and not added to that row.
+        if let Some(shared) = g.shared_total_bytes.filter(|_| g.unified_memory) {
+            name.push_str(&format!(
+                " | borrows RAM: {:.1} of {:.1} GiB",
+                gib(g.shared_used_bytes.unwrap_or(0)),
+                gib(shared)
+            ));
         }
     }
     f.render_widget(

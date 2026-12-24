@@ -31,23 +31,47 @@ pub enum GpuSampleStatus {
     Unavailable,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuVendor {
+    Nvidia,
+    Amd,
+}
+
 #[derive(Clone, Serialize)]
 pub struct GpuSnapshot {
-    /// NVML device index captured at discovery; independent of panel position.
+    /// Device index captured at discovery; independent of panel position.
+    /// NVIDIA devices keep their NVML index; AMD devices follow them.
     pub index: u32,
-    /// NVIDIA UUID, with a device-index fallback when UUID lookup fails.
+    /// NVIDIA UUID (device-index fallback when UUID lookup fails), or
+    /// `pci-<slot>` for an AMD device.
     pub id: String,
     pub name: String,
+    pub vendor: GpuVendor,
     /// Time of the last successful device sample, including for stale data.
     pub sampled_at_unix_ms: u64,
     pub status: GpuSampleStatus,
     pub util_pct: Option<u32>,
     pub util_peak_pct: Option<u32>,
     pub temp_c: Option<u32>,
+    /// Power draw in watts; AMD only. A discrete card reports its board, an
+    /// integrated GPU the whole processor package.
+    pub power_w: Option<f32>,
     /// Last observed memory values; consult status before treating as current.
+    /// Dedicated video memory only: on a unified-memory device, the part of
+    /// the RAM the firmware reserves for the GPU.
     pub vram_used_bytes: u64,
     pub vram_peak_used_bytes: Option<u64>,
+    /// Zero when the driver does not report memory (legacy `radeon`).
     pub vram_total_bytes: u64,
+    /// Integrated GPU whose video memory is a part of the RAM reserved by the
+    /// firmware, and which may borrow more system RAM on demand.
+    pub unified_memory: bool,
+    /// System RAM the GPU has borrowed, and the most it may borrow (amdgpu
+    /// GTT). It is part of the RAM figures and not of `vram_*`. `None` where
+    /// the driver has no such pool.
+    pub shared_used_bytes: Option<u64>,
+    pub shared_total_bytes: Option<u64>,
     /// PID -> (gpu_util_pct_or_none, vram_bytes) on this device
     #[serde(skip)]
     pub per_pid: HashMap<u32, PerPidGpu>,
@@ -329,14 +353,19 @@ impl GpuProbe {
                 index: state.index,
                 id: state.id.clone(),
                 name: state.name.clone(),
+                vendor: GpuVendor::Nvidia,
                 sampled_at_unix_ms: super::sampled_at_unix_ms(),
                 status: GpuSampleStatus::Fresh,
                 util_pct,
                 util_peak_pct: None,
                 temp_c: temp,
+                power_w: None,
                 vram_used_bytes: active_mem.used,
                 vram_peak_used_bytes: None,
                 vram_total_bytes: active_mem.total,
+                unified_memory: false,
+                shared_used_bytes: None,
+                shared_total_bytes: None,
                 per_pid,
             });
         }
@@ -571,10 +600,171 @@ impl GpuBackend for GpuProbe {
     }
 }
 
+/// Every vendor's devices behind one backend. A vendor whose poll fails is
+/// left out of the sample; the collector then ages its panels.
+struct CompositeBackend {
+    backends: Vec<Box<dyn GpuBackend>>,
+}
+
+impl GpuBackend for CompositeBackend {
+    fn poll(&mut self) -> Result<Vec<GpuSnapshot>> {
+        let mut snaps = Vec::new();
+        let mut last_error = None;
+        for backend in &mut self.backends {
+            match backend.poll() {
+                Ok(sample) => snaps.extend(sample),
+                Err(error) => last_error = Some(error),
+            }
+        }
+        match last_error {
+            Some(error) if snaps.is_empty() => Err(error),
+            _ => Ok(snaps),
+        }
+    }
+}
+
+/// One backend from each vendor's probe result, NVIDIA first. `nvidia_expected`
+/// says whether the host has an NVIDIA driver, so that its failure is worth a
+/// warning even though AMD devices were found.
+fn combine_backends(
+    nvidia: Result<Box<dyn GpuBackend>>,
+    amd: Result<Box<dyn GpuBackend>>,
+    nvidia_expected: bool,
+) -> Result<Box<dyn GpuBackend>> {
+    match (nvidia, amd) {
+        (Ok(nvidia), Ok(amd)) => Ok(Box::new(CompositeBackend {
+            backends: vec![nvidia, amd],
+        })),
+        (Ok(nvidia), Err(_)) => Ok(nvidia),
+        (Err(error), Ok(amd)) => {
+            if nvidia_expected {
+                eprintln!(
+                    "ztop: NVIDIA GPU unavailable ({error}); continuing with AMD GPU metrics"
+                );
+            }
+            Ok(amd)
+        }
+        (Err(nvidia), Err(amd)) => Err(anyhow!("NVIDIA: {nvidia}; AMD: {amd}")),
+    }
+}
+
+/// Probe every supported vendor: NVIDIA through NVML, AMD through the
+/// kernel's sysfs and DRM files. Devices of both appear on a mixed host.
+#[cfg(target_os = "linux")]
+pub fn init_backends(pid_gpu_enabled: bool, verbose: bool) -> Result<Box<dyn GpuBackend>> {
+    let mut nvidia_devices = 0;
+    let nvidia = GpuProbe::init(pid_gpu_enabled, verbose).map(|probe| {
+        nvidia_devices = probe.devices.len() as u32;
+        Box::new(probe) as Box<dyn GpuBackend>
+    });
+    let amd = super::gpu_amd::AmdProbe::init(nvidia_devices, pid_gpu_enabled, verbose)
+        .map(|probe| Box::new(probe) as Box<dyn GpuBackend>);
+    let nvidia_expected = verbose
+        || Path::new("/proc/driver/nvidia/version").exists()
+        || Path::new("/sys/module/nvidia").exists();
+    combine_backends(nvidia, amd, nvidia_expected)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn init_backends(pid_gpu_enabled: bool, verbose: bool) -> Result<Box<dyn GpuBackend>> {
+    combine_backends(
+        GpuProbe::init(pid_gpu_enabled, verbose).map(|probe| Box::new(probe) as _),
+        Err(anyhow!("supported on Linux only")),
+        false,
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{select_utilization, PerPidGpu};
+    use super::{
+        combine_backends, select_utilization, GpuBackend, GpuSampleStatus, GpuSnapshot, GpuVendor,
+        PerPidGpu,
+    };
+    use anyhow::{anyhow, Result};
     use std::collections::HashMap;
+
+    /// A vendor backend with one device that fails when `fail` is set.
+    struct OneDevice {
+        index: u32,
+        vendor: GpuVendor,
+        fail: std::rc::Rc<std::cell::Cell<bool>>,
+    }
+
+    impl GpuBackend for OneDevice {
+        fn poll(&mut self) -> Result<Vec<GpuSnapshot>> {
+            if self.fail.get() {
+                return Err(anyhow!("{:?} poll failed", self.vendor));
+            }
+            Ok(vec![GpuSnapshot {
+                index: self.index,
+                id: format!("gpu-{}", self.index),
+                name: "GPU".into(),
+                vendor: self.vendor,
+                sampled_at_unix_ms: 1,
+                status: GpuSampleStatus::Fresh,
+                util_pct: Some(1),
+                util_peak_pct: None,
+                temp_c: None,
+                power_w: None,
+                vram_used_bytes: 0,
+                vram_peak_used_bytes: None,
+                vram_total_bytes: 1,
+                unified_memory: false,
+                shared_used_bytes: None,
+                shared_total_bytes: None,
+                per_pid: HashMap::new(),
+            }])
+        }
+    }
+
+    #[test]
+    fn mixed_host_shows_both_vendors_and_one_vendor_failing_keeps_the_other() {
+        let flag = || std::rc::Rc::new(std::cell::Cell::new(false));
+        let (nvidia_fail, amd_fail) = (flag(), flag());
+        let backend = |index, vendor, fail: &std::rc::Rc<std::cell::Cell<bool>>| {
+            Ok(Box::new(OneDevice {
+                index,
+                vendor,
+                fail: fail.clone(),
+            }) as Box<dyn GpuBackend>)
+        };
+        let mut both = combine_backends(
+            backend(0, GpuVendor::Nvidia, &nvidia_fail),
+            backend(1, GpuVendor::Amd, &amd_fail),
+            true,
+        )
+        .unwrap();
+        let vendors = |backend: &mut Box<dyn GpuBackend>| -> Vec<GpuVendor> {
+            backend.poll().unwrap().iter().map(|g| g.vendor).collect()
+        };
+        assert_eq!(vendors(&mut both), [GpuVendor::Nvidia, GpuVendor::Amd]);
+        nvidia_fail.set(true);
+        assert_eq!(vendors(&mut both), [GpuVendor::Amd]);
+        amd_fail.set(true);
+        assert!(both.poll().is_err());
+    }
+
+    #[test]
+    fn a_single_vendor_is_used_alone_and_no_vendor_reports_both_reasons() {
+        let flag = std::rc::Rc::new(std::cell::Cell::new(false));
+        let amd = || {
+            Ok(Box::new(OneDevice {
+                index: 0,
+                vendor: GpuVendor::Amd,
+                fail: flag.clone(),
+            }) as Box<dyn GpuBackend>)
+        };
+        let mut only_amd = combine_backends(Err(anyhow!("no NVML")), amd(), false).unwrap();
+        assert_eq!(only_amd.poll().unwrap()[0].vendor, GpuVendor::Amd);
+        let mut only_nvidia = combine_backends(amd(), Err(anyhow!("no card")), false).unwrap();
+        assert_eq!(only_nvidia.poll().unwrap().len(), 1);
+
+        let error = combine_backends(Err(anyhow!("no NVML")), Err(anyhow!("no card")), false)
+            .err()
+            .unwrap()
+            .to_string();
+        assert_eq!(error, "NVIDIA: no NVML; AMD: no card");
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

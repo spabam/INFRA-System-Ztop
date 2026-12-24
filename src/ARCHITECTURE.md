@@ -35,7 +35,7 @@ and exits or runs the terminal interface: `metrics` collects a snapshot,
 
 | Folder | Summary |
 | --- | --- |
-| [`metrics/`](metrics/ARCHITECTURE.md) | The `Collector` and the JSON `Snapshot` (schema version 2): CPU and memory through `sysinfo` with a minimal process refresh, CPU temperature from hwmon or thermal zones, NVIDIA GPUs through NVML with a 250 ms cadence, peak hold and a private-runtime fallback, processes with GPU columns and sorting, and the disk probe. |
+| [`metrics/`](metrics/ARCHITECTURE.md) | The `Collector` and the JSON `Snapshot` (schema version 2): CPU and memory through `sysinfo` with a minimal process refresh, CPU temperature from hwmon or thermal zones, NVIDIA GPUs through NVML and AMD Radeon GPUs through sysfs and DRM file information with a 250 ms cadence, peak hold and a private-runtime fallback, processes with GPU columns and sorting, and the disk probe. |
 | [`ui/`](ui/ARCHITECTURE.md) | The `ratatui` drawing of a snapshot: header, CPU, memory, GPU and disk panels, the process table with width breakpoints, filter line and help overlay, a compact layout for short terminals, and the interface tests on a test backend. |
 
 ## How it works

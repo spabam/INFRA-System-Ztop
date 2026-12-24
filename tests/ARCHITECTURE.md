@@ -29,7 +29,7 @@ runs all of them.
 
 | Folder | Summary |
 | --- | --- |
-| [`shell/`](shell/ARCHITECTURE.md) | Fixture-only `unittest` tests of `installer.sh` (NVIDIA checks, checkout ownership, build permissions, `--build-only`) and of `ztop-ramcleaner` (tiers, cooldowns, swap recovery, suspension), using stub commands and fake `/proc` and cgroup trees. |
+| [`shell/`](shell/ARCHITECTURE.md) | Fixture-only `unittest` tests of `installer.sh` (NVIDIA and AMD Radeon checks, checkout ownership, build permissions, `--build-only`) and of `ztop-ramcleaner` (tiers, cooldowns, swap recovery, suspension), using stub commands and fake `/proc` and cgroup trees. |
 
 ## How it works
 

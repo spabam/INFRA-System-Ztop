@@ -20,8 +20,9 @@ ZTOP is a compact Linux terminal monitor focused on:
 - CPU brand with physical core and thread counts, total usage, per-core usage,
   and package temperature
 - RAM and swap used / total / percentage
-- NVIDIA GPU name, utilization, temperature, VRAM used / total / percentage
-- Multi-GPU display, one panel per NVIDIA device
+- NVIDIA and AMD Radeon GPU name, utilization, temperature, VRAM used / total /
+  percentage; Radeon power draw and unified memory
+- Multi-GPU display, one panel per NVIDIA or Radeon device
 - Physical disks: model and kind, raw capacity, used / total / percentage
   of the filesystems mounted on each, and the drive's temperature
 - Per-process PID, user, CPU%, RAM%, GPU%, VRAM%, and command
@@ -30,9 +31,10 @@ ZTOP is a compact Linux terminal monitor focused on:
 - JSON snapshot mode and newline-delimited streaming with an optional count
 - Case-insensitive command/user/PID filtering in both TUI and JSON
 - Height-aware layouts, GPU paging, and process scrolling
-- Single release binary with no `libsensors` or `nvidia-smi` runtime dependency
+- Single release binary with no `libsensors`, `nvidia-smi`, `radeontop` or
+  `libdrm` runtime dependency
 
-Out of current scope: AMD/Intel GPU telemetry, Prometheus export, container
+Out of current scope: Intel GPU telemetry, Prometheus export, container
 attribution, themes, and detailed per-process drill-down. Memory management is
 an optional companion with its own contract in `ramcleaner/README.md`; normal
 monitor installation does not enable it.
@@ -46,7 +48,14 @@ monitor installation does not enable it.
 Runtime loading tries `libnvidia-ml.so` first and falls back to
 `libnvidia-ml.so.1`, because many server installs ship only the versioned
 runtime soname. If NVML is unavailable, ZTOP continues with an `n/a` GPU panel.
-`--no-gpu` skips NVML loading and initialization entirely.
+`--no-gpu` skips NVML loading and initialization entirely, and AMD discovery
+with it.
+
+NVIDIA and AMD are probed independently at startup. `GPU init failed` is
+printed only when neither yields a device. When Radeon devices are found and
+NVML fails, the NVML error is printed only if the host has an NVIDIA kernel
+driver (`/proc/driver/nvidia/version` or `/sys/module/nvidia`) or with
+`--verbose`: a missing NVML library on a Radeon host is not a fault.
 
 Only when system NVML initialization reports a driver/library version mismatch
 may ZTOP try an administrator-provided private runtime. For an executable in
@@ -77,13 +86,15 @@ Use `--no-gpu` to avoid NVML and GPU device access entirely.
 
 ### 2.3 Multi-GPU aggregation
 
-Every NVIDIA device gets its own panel. Per-process VRAM is summed across
-devices. Per-process GPU% reports the busiest device for that PID so the value
-stays on a 0..100 scale.
+Every NVIDIA and Radeon device gets its own panel. Per-process VRAM is summed
+across devices. Per-process GPU% reports the busiest device for that PID so the
+value stays on a 0..100 scale.
 
-GPU identity is an NVIDIA UUID, with a stable index fallback when unavailable.
-The physical NVML index is also exposed; labels and order do not depend on which
-device first produces a successful sample.
+GPU identity is an NVIDIA UUID, with a stable index fallback when unavailable,
+or `pci-<PCI address>` for a Radeon device. NVIDIA devices keep their physical
+NVML index; Radeon devices follow them in DRM card order. Labels and order do
+not depend on which device first produces a successful sample. A vendor whose
+poll fails does not hide the other vendor's devices.
 Peak histories and failure grace are keyed by identity. Devices remain in the
 snapshot during partial failure and recovery. For failed polls 1–7 the device
 status is `stale`; at 8 or more it is `unavailable`. The last observation time
@@ -95,7 +106,64 @@ invented zero. No-sample and temporary per-process utilization errors remain
 retryable; a successful device utilization reading is used without replacing it
 with a sum of process samples.
 
-### 2.4 Diagnostics
+### 2.4 AMD Radeon
+
+Radeon telemetry comes from the kernel only. No library is loaded and no
+program is run.
+
+| Field | Source |
+| ----- | ------ |
+| Devices | `/sys/class/drm/card<N>/device` with PCI vendor `0x1002` and driver `amdgpu` (or `radeon`, see below), from `uevent` |
+| Utilization | `gpu_busy_percent` |
+| Dedicated memory | `mem_info_vram_used`, `mem_info_vram_total` |
+| Shared memory (GTT) | `mem_info_gtt_used`, `mem_info_gtt_total` |
+| Temperature | the card's `hwmon/hwmon<N>/temp1_input`, rounded to whole degrees |
+| Power | `power1_average`, else `power1_input`, in watts to one decimal |
+| Name | libdrm's `amdgpu.ids` (device and revision); for an integrated GPU the processor's `model name` (`... w/ Radeon 890M`); `pci.ids`; else `AMD Radeon [1002:<device>]` |
+| Per-process VRAM and GPU% | `/proc/<pid>/fdinfo/<fd>` of each file open on `/dev/dri/*` |
+
+**Unified memory.** An integrated GPU has no memory of its own: the firmware
+reserves part of the RAM for it (the carve-out, which the driver reports as
+VRAM) and it takes more system RAM on demand (GTT). The device is treated as
+unified when the driver exposes its `uma` folder or the APU-only `vddnb` hwmon
+rail. `vram_used_bytes` and `vram_total_bytes` are the carve-out alone, for
+the device and for each process, as they are the dedicated memory of a
+discrete card. The carve-out is not part of the RAM the system reports, so
+RAM plus VRAM is the memory the machine has. GTT is system RAM and is already
+in the RAM figures: it is never added to VRAM. `shared_used_bytes` and
+`shared_total_bytes` report it. For a unified device the panel writes the VRAM
+total as its two parts in whole GiB, `<reserved>+<borrowable> GiB` (for example
+`128+31 GiB`), with the percentage and the bar of the reserved part, and the
+first line shows `borrows RAM: <used> of <limit> GiB`. Memory a process holds
+in GTT is in its RAM-side accounting, not in its `VRAM%`.
+
+0.10.0 added GTT to the VRAM of a unified device. That counted the same
+memory in the RAM and the VRAM rows (on a 192 GiB machine set to 128 GiB for
+the GPU: 62.5 GiB RAM and 159.2 GiB VRAM); 0.10.1 corrected it.
+
+**Power.** A discrete card reports its board power. An integrated GPU's sensor
+measures the whole processor package; the panel labels it `W package`.
+
+**Suspended cards.** A discrete card of a hybrid laptop sleeps while unused,
+and reading its load or sensors would wake it. While
+`power/runtime_status` is `suspended`, only the memory counters are read:
+utilization is `0`, temperature and power are `null`.
+
+**Per-process.** Clients are identified by `drm-pdev` and `drm-client-id`; a
+client reached through several descriptors counts once. Memory is
+`drm-memory-vram` / `drm-memory-gtt`, else the generic `drm-resident-*`, else
+`drm-total-*`. GPU% is the growth of `drm-engine-*` busy time over wall time:
+`gfx` and `compute` are added (one hardware queue), every other engine stands
+alone, and the largest is reported, capped at 100. The first sample of a
+process has no GPU% (`—`). An unprivileged user can read only their own
+processes; the others show `—`. Root sees all. `--no-pid-gpu` disables the
+scan.
+
+**Legacy `radeon` driver.** It exports neither load nor memory. Such a card is
+listed only when its temperature is readable: utilization is `null`,
+`vram_total_bytes` is `0` and the panel shows `VRAM n/a`.
+
+### 2.5 Diagnostics
 
 Default startup should be quiet except for actionable failures. Detailed GPU
 initialization diagnostics are available through `--verbose`; per-poll GPU
@@ -338,11 +406,18 @@ Top-level fields:
 | `disks`              | array       | Physical disks, in name order           |
 | `procs`              | array       | Top process rows                        |
 
-GPU snapshots contain `id`, `index`, `name`, `sampled_at_unix_ms`, `status`, `util_pct`,
-`util_peak_pct`, `temp_c`, `vram_used_bytes`, `vram_peak_used_bytes`, and
-`vram_total_bytes`. `util_pct`, `util_peak_pct`, and `temp_c` are nullable.
+GPU snapshots contain `id`, `index`, `name`, `vendor`, `sampled_at_unix_ms`, `status`,
+`util_pct`, `util_peak_pct`, `temp_c`, `power_w`, `vram_used_bytes`,
+`vram_peak_used_bytes`, `vram_total_bytes`, `unified_memory`, `shared_used_bytes`
+and `shared_total_bytes`. `util_pct`, `util_peak_pct`, `temp_c`, `power_w` and the
+two `shared_*` fields are nullable. `vendor` is `nvidia` or `amd`. `power_w` and
+the `shared_*` fields are `null` for NVIDIA; `unified_memory` is `false` for it.
+The `shared_*` fields are system RAM the GPU borrows and are never part of the
+`vram_*` fields (§2.4). `vendor`, `power_w`, `unified_memory` and `shared_*` were added in
+0.10.0 as additive fields without a schema bump.
 `status` is `fresh`, `stale`, or `unavailable`; fresh means a device memory sample
-succeeded, while individual sensor fields may still be null. Memory fields on
+succeeded (for the legacy `radeon` driver, a temperature reading), while individual
+sensor fields may still be null. Memory fields on
 stale/unavailable devices are the last observed values, not current measurements.
 The device timestamp identifies that observation. Per-PID GPU maps remain internal.
 Schema 2 changes utilization and temperature to nullable fields; schema 1 clients
@@ -498,7 +573,9 @@ src/
       linux.rs       sysfs + mountinfo attribution, statfs, layout cache
     memory.rs        RAM and swap helpers
     temp.rs          hwmon + thermal_zone reader
-    gpu.rs           GpuBackend trait, NVML implementation, raw v2 memory API
+    gpu.rs           GpuBackend trait, NVML implementation, raw v2 memory API,
+                     vendor probing and the composite backend
+    gpu_amd.rs       AMD Radeon backend: sysfs, hwmon and DRM fdinfo
     process.rs       process collection, command cache, sorting
   ui/
     mod.rs           top-level draw and responsive layout helpers
@@ -514,6 +591,10 @@ src/
 - Full metric collection happens only on refresh ticks.
 - GPU sampling runs every 250 ms while unpaused and is independent from full
   UI refresh.
+- A Radeon device sample is a handful of small sysfs reads. The per-process
+  DRM scan runs once a second (the second scan after 200 ms, so that a one-shot
+  `--json` has GPU%): it reads the descriptors of the processes known to hold
+  a DRM file, and searches every process for one at most every 5 seconds.
 - Paused mode stops GPU sampling too.
 - The disk and mount layout is rescanned at most every 5 seconds; between
   scans a collection costs one `stat` and one `statfs` per mounted
@@ -583,9 +664,13 @@ Manual / hardware:
   `--no-config --gpu --no-pid-gpu --no-temp --json --top 1`. Require fresh
   telemetry for every reported NVIDIA device. A working private runtime may
   satisfy this check even when system `nvidia-smi` remains broken.
-- Return nonzero if expected NVIDIA telemetry fails; explain that the binary
-  is installed but GPU monitoring needs repair. A host with no detected NVIDIA
-  runtime may pass with an empty GPU array.
+- AMD preflight counts the cards bound to the `amdgpu` driver in
+  `/sys/class/drm`. Nothing is installed for them. With such a card present
+  the verification runs with `--gpu` and requires at least as many fresh
+  devices as NVIDIA and AMD cards were counted.
+- Return nonzero if expected NVIDIA or AMD telemetry fails; explain that the
+  binary is installed but GPU monitoring needs repair. A host with no detected
+  NVIDIA runtime and no `amdgpu` card may pass with an empty GPU array.
 - `--check` performs the same read-only verification against an existing
   installed binary and sources the existing Cargo environment. It does not
   install packages or reload drivers. Private libraries remain administrator

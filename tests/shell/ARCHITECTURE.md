@@ -21,7 +21,7 @@ settings. CI runs them with `python -m unittest discover -s tests/shell -v`.
 | File | Role |
 | --- | --- |
 | `test_shell.py` | ramcleaner decisions and safety gates (preview by default, cooldowns, partial and failed outcomes, swap recycling with restored priority and recovery, suspension flag, T4 always unavailable) and installer inspection without mutations |
-| `test_installer_nvidia.py` | Read-only NVIDIA checks of the installer: every GPU reported and verified, CPU-only hosts, failing or stale NVML and monitor output, sudo pre-authentication by install prefix |
+| `test_installer_nvidia.py` | Read-only GPU checks of the installer, NVIDIA and AMD Radeon: every GPU reported and verified, Radeon-only and mixed hosts, the sysfs card reader on a fixture tree, CPU-only hosts, failing or stale NVML and monitor output, sudo pre-authentication by install prefix |
 | `test_installer_ownership.py` | Restoring ownership of the checkout to the installing user at start and exit, without recursion and without sudo when nothing is wrong |
 | `test_installer_permissions.py` | Execute-permission repair of cached build scripts and the release binary, a build directory outside the checkout, refusal of symlinks and non-regular artefacts |
 | `test_installer_build_only.py` | `--build-only` with fake Cargo artefacts: output stays in Cargo's directory or goes to `ZTOP_BUILD_OUTPUT`, and a failed compile publishes nothing |

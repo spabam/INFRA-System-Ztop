@@ -1,5 +1,5 @@
 # Copyright (c) 2026-2036 Andrea Bodei — www.andreabodei.com
-"""Read-only NVIDIA installer checks with fixture command responses only.
+"""Read-only NVIDIA and AMD Radeon installer checks with fixture responses only.
 
 Run: python3 -m unittest discover -s tests/shell -p test_installer_nvidia.py -v
 No test queries hardware, installs packages, or invokes a real monitor.
@@ -20,6 +20,8 @@ pkg_install() { printf UNEXPECTED_PACKAGE_INSTALL >&2; exit 93; }
 need_sudo() { printf UNEXPECTED_SUDO >&2; exit 94; }
 nvidia_runtime_present() { return "${FIXTURE_RUNTIME:-1}"; }
 nvidia-smi() { printf '%s\n' "$FIXTURE_SMI"; return "$FIXTURE_SMI_STATUS"; }
+eval "$(declare -f amd_gpu_slots | sed '1s/amd_gpu_slots/amd_gpu_slots_real/')"
+amd_gpu_slots() { [ -z "${FIXTURE_AMD:-}" ] || printf '%s\n' "$FIXTURE_AMD"; }
 '''
 
 
@@ -151,6 +153,75 @@ command() {
                 result = self.run_helpers('check_nvidia\nverify_ztop_gpu "$TARGET"')
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn("GPU verification failed", result.stderr)
+
+    def test_radeon_only_host_expects_and_verifies_every_card(self):
+        self.snapshot("fresh", "fresh")
+        result = self.run_helpers(self.no_smi() + 'check_gpus\nverify_ztop_gpu "$TARGET"',
+                                  FIXTURE_AMD="0000:03:00.0\n0000:07:00.0")
+        self.assert_success(result)
+        self.assertIn("no NVIDIA runtime detected", result.stdout)
+        self.assertIn("AMD Radeon detected: 0000:03:00.0 (amdgpu driver)", result.stdout)
+        self.assertIn("AMD Radeon detected: 0000:07:00.0 (amdgpu driver)", result.stdout)
+        self.assertNotIn("installing CPU/RAM monitoring", result.stdout)
+        self.assertIn("2 device(s) with fresh telemetry", result.stdout)
+        self.assertEqual((self.base / "args").read_text().strip(),
+                         "--no-config --gpu --no-pid-gpu --no-temp --json --top 1")
+
+    def test_radeon_missing_or_stale_in_the_monitor_cannot_pass(self):
+        for statuses in ((), ("fresh",), ("fresh", "stale")):
+            with self.subTest(statuses=statuses):
+                self.snapshot(*statuses)
+                result = self.run_helpers(
+                    self.no_smi() + 'check_gpus\nverify_ztop_gpu "$TARGET"',
+                    FIXTURE_AMD="0000:03:00.0\n0000:07:00.0",
+                    FIXTURE_DIAGNOSTIC="ztop: GPU init failed (NVIDIA: no NVML; AMD: no card)")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("GPU verification failed", result.stderr)
+                self.assertIn("amdgpu cards found 2", result.stderr)
+                self.assertIn("amdgpu kernel driver is bound", result.stderr)
+                self.assertIn("GPU init failed", result.stderr)
+                self.assertNotIn("NVIDIA driver/library", result.stderr)
+
+    def test_mixed_host_needs_the_devices_of_both_vendors(self):
+        self.snapshot("fresh", "fresh")
+        result = self.run_helpers('check_gpus\nverify_ztop_gpu "$TARGET"',
+                                  FIXTURE_AMD="0000:95:00.0")
+        self.assert_success(result)
+        self.assertIn("NVIDIA detected: NVIDIA fixture GPU", result.stdout)
+        self.assertIn("AMD Radeon detected: 0000:95:00.0", result.stdout)
+        self.snapshot("fresh")
+        result = self.run_helpers('check_gpus\nverify_ztop_gpu "$TARGET"',
+                                  FIXTURE_AMD="0000:95:00.0")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("nvidia-smi reported 1, amdgpu cards found 1", result.stderr)
+
+    def test_host_without_any_gpu_says_so_once(self):
+        self.snapshot()
+        result = self.run_helpers(self.no_smi() + 'check_gpus\nverify_ztop_gpu "$TARGET"')
+        self.assert_success(result)
+        self.assertIn("no supported GPU detected; installing CPU/RAM monitoring", result.stdout)
+        self.assertIn("GPU monitoring unavailable", result.stdout)
+        self.assertEqual((self.base / "args").read_text().strip(),
+                         "--no-config --no-gpu --no-pid-gpu --no-temp --json --top 1")
+
+    def test_radeon_cards_are_read_from_sysfs_by_vendor_and_driver(self):
+        # The installer's own reader (kept by SETUP as amd_gpu_slots_real),
+        # pointed at a fixture tree in place of /sys/class/drm.
+        drm = self.base / "drm"
+        cards = {
+            "card0": ("0x1002", "DRIVER=amdgpu\nPCI_SLOT_NAME=0000:03:00.0\n"),
+            "card1": ("0x10de", "DRIVER=nvidia\nPCI_SLOT_NAME=0000:01:00.0\n"),
+            "card2": ("0x1002", "DRIVER=radeon\nPCI_SLOT_NAME=0000:04:00.0\n"),
+            "card3": ("0x1002", "DRIVER=amdgpu\n"),
+            "card0-DP-1": ("0x1002", "DRIVER=amdgpu\nPCI_SLOT_NAME=0000:09:00.0\n"),
+        }
+        for name, (vendor, uevent) in cards.items():
+            (drm / name / "device").mkdir(parents=True)
+            (drm / name / "device/vendor").write_text(vendor + "\n")
+            (drm / name / "device/uevent").write_text(uevent)
+        result = self.run_helpers('amd_gpu_slots_real "$FIXTURE_DRM"', FIXTURE_DRM=str(drm))
+        self.assert_success(result)
+        self.assertEqual(result.stdout.split(), ["0000:03:00.0", "card3"])
 
     def test_snapshot_command_failure_and_invalid_output_cannot_pass(self):
         result = self.run_helpers('check_nvidia\nverify_ztop_gpu "$TARGET"',

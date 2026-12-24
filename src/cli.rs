@@ -13,14 +13,20 @@ AI research machines, and developers who need a focused, fast monitor.
 Features:
   - CPU model with core/thread counts, total + per-core utilization, package temperature
   - RAM and swap used/total/percentage (merged panel)
-  - NVIDIA GPU model, utilization, temperature, VRAM used/total/percentage
+  - NVIDIA and AMD Radeon GPU model, utilization, temperature, VRAM
+    used/total/percentage; Radeon also power draw
+  - Unified memory (integrated Radeon): VRAM is the memory the firmware
+    reserves for the GPU, so RAM plus VRAM is what the machine has; the total
+    is written with the RAM the GPU may borrow on top, as 128+31 GiB
   - 250 ms GPU sampling with a rolling peak hold for short utilization spikes
   - Top-N processes with PID, user, CPU%, RAM%, GPU%, VRAM%, command
-  - Per-process VRAM via NVML; per-process GPU% when permitted (root or CAP_SYS_ADMIN)
-  - --no-pid-gpu skips per-process NVML accounting; the NVIDIA driver may still
-    open /dev/nvidia-uvm for device telemetry. Use --no-gpu to skip NVML entirely
-  - Multi-GPU: every NVIDIA device gets its own panel; per-process VRAM is
-    summed across devices
+  - Per-process VRAM and GPU%. NVIDIA: through NVML, GPU% when permitted (root
+    or CAP_SYS_ADMIN). Radeon: from the kernel's DRM file information, for
+    your own processes, or for all of them as root
+  - --no-pid-gpu skips per-process accounting; the NVIDIA driver may still
+    open /dev/nvidia-uvm for device telemetry. Use --no-gpu to skip GPUs entirely
+  - Multi-GPU: every NVIDIA and Radeon device gets its own panel, NVIDIA
+    first; per-process VRAM is summed across devices
   - Disks: each physical disk as the CPU and GPU are shown: its model and
     kind, then the percentage used of the filesystems mounted on it (through
     partitions, LVM, LUKS and MD RAID), the drive's temperature (NVMe; SATA
@@ -30,7 +36,8 @@ Features:
   - --json prints one metrics snapshot; --json-stream emits newline-delimited JSON
   - Process search, scrolling, and compact panels
   - --verbose prints detailed GPU init diagnostics before the TUI starts
-  - Single executable, no libsensors or nvidia-smi runtime dependencies
+  - Single executable, no libsensors, nvidia-smi, radeontop or libdrm runtime
+    dependencies; Radeon figures are read from sysfs
   - Responsive layout that adapts to narrow and short terminals
 
 JSON output:
@@ -38,6 +45,9 @@ JSON output:
   are percentages; temperatures are Celsius; sampled_at_unix_ms is UTC Unix
   time in milliseconds. GPU id, index, status, and sampled_at_unix_ms identify each
   device and observation; unavailable utilization and temperature are null.
+  vendor is nvidia or amd. power_w (watts), unified_memory, shared_used_bytes
+  and shared_total_bytes describe Radeon devices. The shared fields are
+  system RAM the GPU borrows; they are never part of the vram fields.
   cpu_physical_cores is the physical core count (null when the host hides it);
   the thread count is the length of cpu_per_core_pct.
   disks lists each physical disk: name, model and kind (null when the
@@ -85,7 +95,7 @@ Examples:
   ztop --refresh 0.5          Half-second refresh
   ztop --gpu-peak-hold 5      Keep GPU/VRAM peaks visible for 5 seconds
   ztop --sort total --top 20  Top 20 processes ranked by normalized score
-  ztop --no-gpu               Skip NVML; useful on non-NVIDIA hosts
+  ztop --no-gpu               Skip GPU discovery; CPU, RAM and disks only
   ztop --no-pid-gpu           Keep GPU panel but skip per-process VRAM/GPU%
   ztop --json                 Print one snapshot as JSON and exit
   ztop --json-stream --count 5 Emit five snapshots at the refresh interval
@@ -137,7 +147,7 @@ pub struct Cli {
     /// Skip per-process GPU/VRAM accounting (keeps device-level GPU metrics).
     /// The per-PID GPU% and VRAM columns will read "—" for every process.
     /// NVIDIA's driver may still open /dev/nvidia-uvm during initialization
-    /// or device queries. Use --no-gpu to skip NVML entirely.
+    /// or device queries. Use --no-gpu to skip GPU access entirely.
     #[arg(long)]
     pub no_pid_gpu: bool,
 

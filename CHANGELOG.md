@@ -10,6 +10,88 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.10.2+20261224.1718] — 2026-12-24
+
+- Unified-memory Radeon: the VRAM total is written as reserved+borrowable, for example 128+31 GiB
+
+### Changed
+
+- The VRAM row of a unified-memory Radeon writes its total as two parts in
+  whole GiB: the memory reserved for the GPU plus the RAM it may borrow.
+
+  ```text
+  VRAM    0.6 / 128+31 GiB   0.5%          [░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░]
+  ```
+
+  The percentage and the bar are of the reserved part, and the JSON fields
+  are unchanged (`vram_total_bytes` is the reserved memory,
+  `shared_total_bytes` the borrowable RAM), so RAM plus VRAM is still the
+  memory of the machine. The compact panels write `0.6/128+31 GiB`.
+
+## [0.10.1+20261224.1715] — 2026-12-24
+
+- Unified-memory Radeon: VRAM is the memory reserved for the GPU; RAM the GPU borrows is no longer added to it
+
+### Fixed
+
+- An integrated Radeon showed more VRAM than it has. 0.10.0 added the system
+  RAM the GPU may borrow to its VRAM total, so that memory was counted in both
+  the RAM and the VRAM rows: a 192 GB machine set to 128 GB for the GPU showed
+  62.5 GiB of RAM and 159.2 GiB of VRAM. VRAM is now the memory the firmware
+  reserves for the GPU (128.0 GiB there), and RAM plus VRAM is the memory of
+  the machine. The `VRAM%` of a process counts its reserved memory only.
+
+### Changed
+
+- The first line of a unified-memory panel shows the RAM the GPU borrows
+  apart, as `borrows RAM: 0.1 of 31.2 GiB`, in place of the
+  `unified: ... reserved + ... shared` split.
+- JSON: `vram_used_bytes` and `vram_total_bytes` of a unified-memory device
+  no longer include `shared_used_bytes` and `shared_total_bytes`.
+
+## [0.10.0+20261224.1617] — 2026-12-24
+
+- AMD Radeon GPU support: device and per-process telemetry from sysfs and DRM fdinfo, unified memory, mixed NVIDIA and AMD hosts
+
+### Added
+
+- AMD Radeon GPUs get the panel NVIDIA GPUs have: name, utilisation with the
+  rolling peak, temperature, VRAM used / total / percentage, and the power
+  draw. Everything is read from the kernel (`/sys/class/drm`, the card's
+  hwmon sensors); no `radeontop`, `rocm-smi` or `libdrm` is needed, and the
+  `amdgpu` driver is the only requirement.
+- Unified memory. An integrated Radeon has no memory of its own: its VRAM row
+  is the memory the firmware reserves for it plus the system RAM it may take
+  on demand, and the first line of the panel shows the split.
+
+  ```text
+  AMD Radeon 8060S | 30 W package | unified: 128.0 GiB reserved + 31.2 GiB shared
+  GPU   4% peak 12%  temp: 28°C            [█░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░]
+  VRAM    0.7 / 159.2 GiB   0.4%           [░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░]
+  ```
+
+- Per-process `GPU%` and `VRAM%` on Radeon, from the DRM file information of
+  each process: for your own processes without privileges, for all of them
+  as root. `--no-pid-gpu` disables it.
+- Mixed hosts: NVIDIA and Radeon devices are shown together, NVIDIA first.
+  One vendor failing does not hide the other.
+- JSON: each GPU has `vendor` (`nvidia` or `amd`), `power_w`,
+  `unified_memory`, `shared_used_bytes` and `shared_total_bytes`. These are
+  additive; the schema version stays 2. A Radeon `id` is `pci-<PCI address>`.
+- `installer.sh` counts the cards on the `amdgpu` driver and requires the
+  installed monitor to show every one of them with fresh data. Nothing is
+  installed for them.
+
+### Changed
+
+- `GPU init failed` is printed only when neither NVIDIA nor AMD yields a
+  device. A missing NVML library on a Radeon host is no longer reported,
+  except with `--verbose`.
+- A GPU whose driver reports no memory (the legacy `radeon` driver) shows
+  `VRAM n/a` instead of `0.0/0.0 GiB`.
+- A discrete Radeon that is runtime-suspended (hybrid laptops) is not woken:
+  it shows 0% and no temperature until something uses it.
+
 ## [0.9.22+20261209.1341] — 2026-12-09
 
 - Security: the opt-in GPU debug log in the temp folder is opened with O_NOFOLLOW and mode 0600; reviewed SAST findings recorded (nosemgrep comments, tests/.sast-suppressions)

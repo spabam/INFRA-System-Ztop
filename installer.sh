@@ -40,6 +40,8 @@
 # with sudo/root when NVML needs elevated privileges for per-process GPU usage.
 # The NVIDIA driver is NOT auto-installed (kernel modules and secure boot make
 # that unsafe to do from a shell script); we only detect it and warn if missing.
+# AMD Radeon cards need nothing installed: the monitor reads the amdgpu kernel
+# driver's sysfs files, so the installer only counts the cards it should show.
 
 set -euo pipefail
 
@@ -71,6 +73,7 @@ REQUIRED_RUST_VERSION="1.88.0"
 REQUIRED_RUST_TOOLCHAIN="1.88.0"
 NVIDIA_EXPECTED=0
 NVIDIA_DEVICE_COUNT=0
+AMD_DEVICE_COUNT=0
 
 # --- helpers --------------------------------------------------------------
 
@@ -639,14 +642,67 @@ check_nvidia() {
         NVIDIA_EXPECTED=1
         log "NVIDIA runtime/device files found; GPU access still needs verification with ztop"
     else
-        log "no NVIDIA runtime detected; installing CPU/RAM monitoring"
+        log "no NVIDIA runtime detected"
     fi
+}
+
+# One line per AMD Radeon card bound to the amdgpu kernel driver: its PCI
+# address, or the card's name where the kernel gives no address. Only sysfs is
+# read; connector entries such as card0-DP-1 are not cards. The argument is
+# the folder of the DRM cards, /sys/class/drm.
+amd_gpu_slots() {
+    local drm="$1" card vendor slot
+    for card in "$drm"/card*; do
+        [[ "${card##*/}" =~ ^card[0-9]+$ ]] || continue
+        [ -r "$card/device/vendor" ] || continue
+        [ -r "$card/device/uevent" ] || continue
+        read -r vendor < "$card/device/vendor" || continue
+        [ "$vendor" = 0x1002 ] || continue
+        grep -q '^DRIVER=amdgpu$' "$card/device/uevent" || continue
+        slot=$(sed -n 's/^PCI_SLOT_NAME=//p' "$card/device/uevent")
+        printf '%s\n' "${slot:-${card##*/}}"
+    done
+}
+
+# Radeon telemetry has no userspace dependency to check: count the cards so
+# that the monitor's own sample can be held to showing every one of them.
+check_amd() {
+    AMD_DEVICE_COUNT=0
+    local slot
+    while IFS= read -r slot; do
+        [ -n "${slot//[[:space:]]/}" ] || continue
+        log "AMD Radeon detected: $slot (amdgpu driver)"
+        AMD_DEVICE_COUNT=$((AMD_DEVICE_COUNT + 1))
+    done < <(amd_gpu_slots /sys/class/drm)
+}
+
+# Both vendors' preflight. Fails only when an NVIDIA stack is present but
+# broken; a host without any GPU is a valid CPU/RAM install.
+check_gpus() {
+    local status=0
+    check_nvidia || status=1
+    check_amd
+    if [ "$NVIDIA_EXPECTED" -eq 0 ] && [ "$AMD_DEVICE_COUNT" -eq 0 ]; then
+        log "no supported GPU detected; installing CPU/RAM monitoring"
+    fi
+    return "$status"
+}
+
+amd_failure_advice() {
+    warn "AMD Radeon: a ztop older than 0.10.0 has no Radeon support; run ./installer.sh to install this version"
+    warn "AMD Radeon: check that the amdgpu kernel driver is bound to the card and that /sys/class/drm/card*/device/mem_info_vram_total is readable; in a container, /sys must expose the host's DRM devices"
 }
 
 verify_ztop_gpu() {
     local binary="$1" snapshot counts found fresh diagnostic
-    local gpu_option=--gpu
-    [ "$NVIDIA_EXPECTED" -eq 1 ] || gpu_option=--no-gpu
+    local gpu_option=--gpu gpu_expected=0 expected=0
+    if [ "$NVIDIA_EXPECTED" -eq 1 ] || [ "$AMD_DEVICE_COUNT" -gt 0 ]; then gpu_expected=1; fi
+    [ "$gpu_expected" -eq 1 ] || gpu_option=--no-gpu
+    # The number of devices to expect is known unless an NVIDIA runtime was
+    # found without nvidia-smi to count its devices.
+    if [ "$NVIDIA_EXPECTED" -eq 0 ] || [ "$NVIDIA_DEVICE_COUNT" -gt 0 ]; then
+        expected=$((NVIDIA_DEVICE_COUNT + AMD_DEVICE_COUNT))
+    fi
     # Ignore operator config so show_gpu=false cannot conceal a broken install.
     # Device telemetry needs no per-process accounting privileges.
     if ! snapshot=$("$binary" --no-config "$gpu_option" --no-pid-gpu --no-temp --json --top 1 2>&1); then
@@ -654,12 +710,12 @@ verify_ztop_gpu() {
         return 1
     fi
     # Keep startup warnings visible even if a scoped NVML fallback succeeds.
-    # Without any NVIDIA runtime on the host, "GPU init failed" only restates
+    # Without any GPU expected on the host, "GPU init failed" only restates
     # the preflight result, so report it as information rather than as a
     # second warning.
     diagnostic=$(sed -n '/^ztop:/p' <<< "$snapshot")
     if [ -n "$diagnostic" ]; then
-        if [ "$NVIDIA_EXPECTED" -eq 1 ]; then warn "$diagnostic"; else log "$diagnostic"; fi
+        if [ "$gpu_expected" -eq 1 ]; then warn "$diagnostic"; else log "$diagnostic"; fi
     fi
     # --json is pretty-printed with one field per line. Inspect only its GPU
     # array, and require current samples for every discovered device. This
@@ -675,18 +731,21 @@ verify_ztop_gpu() {
         return 1
     fi
     read -r found fresh <<< "$counts"
+    # The monitor may show more than was counted here (a legacy radeon card
+    # with a sensor), never fewer.
     if [ "$found" -gt 0 ] && [ "$fresh" -eq "$found" ] \
-        && { [ "$NVIDIA_DEVICE_COUNT" -eq 0 ] || [ "$found" -eq "$NVIDIA_DEVICE_COUNT" ]; }; then
+        && { [ "$expected" -eq 0 ] || [ "$found" -ge "$expected" ]; }; then
         log "ztop GPU verification passed: $fresh device(s) with fresh telemetry"
         return 0
     fi
-    if [ "$NVIDIA_EXPECTED" -eq 0 ] && [ "$found" -eq 0 ]; then
+    if [ "$gpu_expected" -eq 0 ] && [ "$found" -eq 0 ]; then
         log "ztop snapshot verified; GPU monitoring unavailable on this host"
         return 0
     fi
-    warn "ztop GPU verification failed: $fresh fresh of $found sampled device(s); nvidia-smi reported $NVIDIA_DEVICE_COUNT"
+    warn "ztop GPU verification failed: $fresh fresh of $found sampled device(s); nvidia-smi reported $NVIDIA_DEVICE_COUNT, amdgpu cards found $AMD_DEVICE_COUNT"
     # Preserve collector diagnostics without printing the whole process table.
-    nvidia_failure_advice "$diagnostic"
+    if [ "$NVIDIA_EXPECTED" -eq 1 ]; then nvidia_failure_advice "$diagnostic"; fi
+    if [ "$AMD_DEVICE_COUNT" -gt 0 ]; then amd_failure_advice; fi
     return 1
 }
 
@@ -849,7 +908,7 @@ do_check() {
         warn "  build tools:  missing ${missing[*]} (would install via $(detect_pkg_manager))"
     fi
     local gpu_status=0
-    check_nvidia || gpu_status=1
+    check_gpus || gpu_status=1
     if [ -e "$TARGET" ]; then
         log "  target:       $TARGET exists ($(monitor_version "$TARGET" || echo unknown))"
         if verify_ztop_gpu "$TARGET"; then gpu_status=0; else gpu_status=1; fi
@@ -898,9 +957,9 @@ install_ztop() {
     if [[ "$build_only" != 1 ]]; then sudo_preauth; fi
     ensure_rust
     ensure_build_tools
-    vantage_progress 10 12 'NVIDIA check'
+    vantage_progress 10 12 'GPU check'
     if [[ "$build_only" != 1 ]]; then
-        check_nvidia || warn "NVIDIA preflight failed; the installed monitor will be checked directly after building"
+        check_gpus || warn "NVIDIA preflight failed; the installed monitor will be checked directly after building"
     fi
     CARGO_TARGET_DIR="$(cargo_target_dir)"
     export CARGO_TARGET_DIR
@@ -954,7 +1013,7 @@ install_ztop() {
     log "optional memory management is separate: ./installer.sh --install-ramcleaner"
     vantage_progress 95 100 'checking GPU monitoring'
     if ! verify_ztop_gpu "$TARGET"; then
-        warn "the monitor is installed, but GPU monitoring needs repair; run ./installer.sh --check after fixing the NVIDIA stack"
+        warn "the monitor is installed, but GPU monitoring needs repair; run ./installer.sh --check after fixing the GPU driver stack"
         return 1
     fi
     vantage_progress_done 'Ztop installed'

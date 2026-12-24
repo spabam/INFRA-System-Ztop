@@ -6,10 +6,11 @@
 **Authors:** INFRA AI OU (main author), with the help of Haxor AI OU and Yameveo.
 
 Ztop is a terminal system monitor for Linux written in Rust, in the style of
-`top`/`htop`, that treats NVIDIA GPU and VRAM usage as first-class metrics next
-to CPU, RAM, swap, temperatures, physical disks and the most demanding
-processes. It reads NVML directly, so it works where `btop` fails with some
-NVIDIA drivers. It also carries `ztop-ramcleaner`, an optional
+`top`/`htop`, that treats NVIDIA and AMD Radeon GPU and VRAM usage as
+first-class metrics next to CPU, RAM, swap, temperatures, physical disks and
+the most demanding processes. It reads NVML directly, so it works where `btop`
+fails with some NVIDIA drivers, and reads Radeon cards from the kernel's
+sysfs and DRM files. It also carries `ztop-ramcleaner`, an optional
 memory-management companion that is installed separately. Ztop is its own git
 repository with its own `AGENTS.md` and `CLAUDE.md`; in VANTAGE it is the
 platform installer module `ztop` (group `system`). It has no MUUUUI tab: it is
@@ -27,9 +28,10 @@ a command-line tool used from a terminal.
   process refresh (kept at 0.38 or lower for the pinned compiler).
 - `nvml-wrapper` and `nvml-wrapper-sys` for NVIDIA telemetry, loaded at run
   time from `libnvidia-ml.so` or `libnvidia-ml.so.1`; `libc` for `statfs`.
-- Linux kernel interfaces only for disks and temperatures: `/sys/block`,
-  `/proc/self/mountinfo`, hwmon and thermal zones; no `libsensors`,
-  `nvidia-smi`, `lsblk`, `df` or udev at run time.
+- Linux kernel interfaces only for disks, temperatures and AMD Radeon GPUs:
+  `/sys/block`, `/proc/self/mountinfo`, hwmon, thermal zones, `/sys/class/drm`
+  and `/proc/<pid>/fdinfo`; no `libsensors`, `nvidia-smi`, `radeontop`,
+  `libdrm`, `lsblk`, `df` or udev at run time.
 - Bash for the installer and the ramcleaner companion; Python `unittest` and
   Bash for the tests outside Cargo; GitHub Actions for CI.
 
@@ -80,9 +82,11 @@ description is in [src/ARCHITECTURE.md](src/ARCHITECTURE.md).
 interface mode it polls input at most every 100 ms and collects all metrics on
 each refresh tick (default 1 second, 0.25 to 5 seconds); GPU sampling runs
 every 250 ms while not paused. `--json` and `--json-stream` serve scripts and
-monitoring. NVML is loaded at run time: without it the GPU panel shows `n/a`,
-and `--no-gpu` skips it entirely. Per-process GPU utilisation may need root or
-`CAP_SYS_ADMIN`, depending on the driver. The optional private NVML runtime is
+monitoring. NVML is loaded at run time and AMD Radeon cards are found in
+`/sys/class/drm`: without either the GPU panel shows `n/a`, and `--no-gpu`
+skips both. Per-process GPU utilisation may need root or `CAP_SYS_ADMIN` on
+NVIDIA, depending on the driver; on Radeon an unprivileged user sees their own
+processes and root sees all. The optional private NVML runtime is
 looked up in `$PREFIX/lib/ztop/nvml/<driver-version>/`. The steady-state budget
 is under 1% CPU on a host with 8 logical cores at 1 Hz, which is why the
 process refresh stays minimal.
